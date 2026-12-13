@@ -15,7 +15,7 @@
 //
 
 import type { DataProvider } from './provider.interface';
-import { MockDataProvider } from './mock.provider';
+import { createDataProvider } from './provider.factory';
 import { startLivePollerWorker } from './live-poller.worker';
 import { startFixtureSyncWorker } from './fixture-sync.worker';
 import { startStandingsSyncWorker } from './standings-sync.worker';
@@ -51,7 +51,7 @@ export async function startIngestionPipeline(
   console.log('  ────────────────────────────────────────');
 
   // 1. Select provider
-  const provider = providerOverride ?? new MockDataProvider();
+  const provider = providerOverride ?? createDataProvider();
   console.log(`  ├─ Provider: ${provider.name} (priority: ${provider.priority})`);
 
   // 2. Health check
@@ -60,7 +60,11 @@ export async function startIngestionPipeline(
     console.error(`  ├─ ✗ Provider health check FAILED`);
     throw new Error(`Provider ${provider.name} is not healthy`);
   }
-  console.log(`  ├─ Health: ✓ OK`);
+  const quotaSuffix =
+    health.rateLimitRemaining !== null
+      ? ` (quota remaining: ${health.rateLimitRemaining})`
+      : '';
+  console.log(`  ├─ Health: ✓ OK${quotaSuffix}`);
 
   // 3. Start Kafka consumers first (so they're ready to receive)
   try {
@@ -115,4 +119,6 @@ export async function startIngestionPipeline(
  * the HTTP server is listening.
  */
 export { MockDataProvider } from './mock.provider';
+export { ApiFootballProvider, SlidingWindowRateLimiter } from './api-football.provider';
+export { FallbackDataProvider, createDataProvider } from './provider.factory';
 export type { DataProvider } from './provider.interface';

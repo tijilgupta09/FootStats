@@ -166,6 +166,7 @@ async function processDelta(delta: MatchDelta): Promise<void> {
     KafkaTopics.MATCH_STATE_DELTA,
     {
       matchProviderId,
+      providerName: matchData.providerName,
       isNewMatch,
       status: matchData.status,
       minute: matchData.minute,
@@ -188,6 +189,7 @@ async function processDelta(delta: MatchDelta): Promise<void> {
         KafkaTopics.MATCH_EVENTS,
         {
           matchProviderId,
+          providerName: matchData.providerName,
           event,
           timestamp: new Date().toISOString(),
         },

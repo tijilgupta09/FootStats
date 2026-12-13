@@ -53,6 +53,7 @@ async function handleMatchStateDelta(payload: EachMessagePayload): Promise<void>
   try {
     const delta = JSON.parse(message.value.toString()) as {
       matchProviderId: string;
+      providerName?: string;
       isNewMatch: boolean;
       status: string;
       minute: number | null;
@@ -67,8 +68,8 @@ async function handleMatchStateDelta(payload: EachMessagePayload): Promise<void>
     };
 
     // Find the internal match ID from the provider ID
-    // For now, the mock provider uses the internal UUID directly
     const matchId = delta.matchProviderId;
+    const providerName = delta.providerName ?? 'mock';
 
     // Update the match row
     await query(
@@ -84,8 +85,8 @@ async function handleMatchStateDelta(payload: EachMessagePayload): Promise<void>
         lineups = COALESCE($9, lineups),
         state_version = state_version + 1,
         updated_at = NOW()
-      WHERE id = $10
-        OR provider_ids->>'mock' = $10`,
+      WHERE id::text = $10
+        OR provider_ids->>$11 = $10`,
       [
         delta.status,
         delta.minute,
@@ -97,6 +98,7 @@ async function handleMatchStateDelta(payload: EachMessagePayload): Promise<void>
         delta.stats ? JSON.stringify(delta.stats) : null,
         delta.lineups ? JSON.stringify(delta.lineups) : null,
         matchId,
+        providerName,
       ],
     );
 
@@ -106,9 +108,9 @@ async function handleMatchStateDelta(payload: EachMessagePayload): Promise<void>
         `UPDATE matches SET
           home_ft_score = home_score,
           away_ft_score = away_score
-        WHERE (id = $1 OR provider_ids->>'mock' = $1)
+        WHERE (id::text = $1 OR provider_ids->>$2 = $1)
           AND home_ft_score IS NULL`,
-        [matchId],
+        [matchId, providerName],
       );
     }
   } catch (err) {
@@ -127,6 +129,7 @@ async function handleMatchEvent(payload: EachMessagePayload): Promise<void> {
   try {
     const data = JSON.parse(message.value.toString()) as {
       matchProviderId: string;
+      providerName?: string;
       event: {
         eventType: string;
         minute: number;
@@ -140,6 +143,7 @@ async function handleMatchEvent(payload: EachMessagePayload): Promise<void> {
     };
 
     const { event, matchProviderId } = data;
+    const providerName = data.providerName ?? 'mock';
 
     // Look up match to get internal ID and team IDs
     const match = await queryOne<{
@@ -151,8 +155,8 @@ async function handleMatchEvent(payload: EachMessagePayload): Promise<void> {
     }>(
       `SELECT id, home_team_id, away_team_id, home_score, away_score
        FROM matches
-       WHERE id = $1 OR provider_ids->>'mock' = $1`,
-      [matchProviderId],
+       WHERE id::text = $1 OR provider_ids->>$2 = $1`,
+      [matchProviderId, providerName],
     );
 
     if (!match) {

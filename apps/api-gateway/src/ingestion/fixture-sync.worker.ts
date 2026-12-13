@@ -161,6 +161,23 @@ async function resolveAlias(
     }
   }
 
+  // Fallback: case-insensitive name match for external providers without pre-seeded aliases
+  if (fallbackName) {
+    if (entityType === 'TEAM') {
+      const team = await queryOne<{ id: string }>(
+        'SELECT id FROM teams WHERE LOWER(name) = LOWER($1)',
+        [fallbackName],
+      );
+      return team?.id ?? null;
+    } else {
+      const comp = await queryOne<{ id: string }>(
+        'SELECT id FROM competitions WHERE LOWER(name) = LOWER($1)',
+        [fallbackName],
+      );
+      return comp?.id ?? null;
+    }
+  }
+
   return null;
 }
 
@@ -201,8 +218,8 @@ async function upsertFixture(
 
   // Check for existing match by provider ID to avoid duplicates
   const existing = await queryOne<{ id: string }>(
-    `SELECT id FROM matches WHERE provider_ids->>'${providerName}' = $1`,
-    [fixture.providerId],
+    'SELECT id FROM matches WHERE provider_ids->>$1 = $2',
+    [providerName, fixture.providerId],
   );
 
   if (existing) {

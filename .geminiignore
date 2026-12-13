@@ -1,0 +1,38 @@
+# 1. Dependencies (Massive token drain)
+node_modules/
+**/node_modules/
+
+# 2. Compiled Build Outputs & Source Maps
+# (Blocks duplicate .js, .d.ts, and .map files across packages/ and apps/)
+dist/
+**/dist/
+*.tsbuildinfo
+**/*.tsbuildinfo
+*.map
+**/*.map
+
+# 3. Turborepo & Build Caches
+.turbo/
+**/.turbo/
+.cache/
+**/.cache/
+
+# 4. Lockfiles & Package Metadata (49KB+ in your repo)
+pnpm-lock.yaml
+package-lock.json
+yarn.lock
+
+# 5. Version Control & OS Artifacts
+.git/
+.DS_Store
+Thumbs.db
+
+# 6. Environment Secrets (Prevents accidental credential reads)
+.env
+.env.*
+!.env.example
+
+# 7. Logs & Temporary Files
+*.log
+npm-debug.log*
+pnpm-debug.log*

@@ -228,6 +228,13 @@ async function upsertStandings(
           [row.teamProvId],
         );
         teamId = team?.id ?? null;
+      } else if (row.teamName) {
+        // Fallback: case-insensitive name match for external providers
+        const team = await queryOne<{ id: string }>(
+          'SELECT id FROM teams WHERE LOWER(name) = LOWER($1)',
+          [row.teamName],
+        );
+        teamId = team?.id ?? null;
       }
 
       if (!teamId) {
