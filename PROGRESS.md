@@ -1,6 +1,6 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 14, 2026 (Phase 3 API-Football v3 adapter, rate limiter, fallback caching & multi-provider hardening complete)  
+> **Last Updated:** December 14, 2026 (Phase 2 DB migration SQL fixes, `pnpm db:migrate` & `pnpm db:seed` verification complete)  
 > **Previous Update:** November 19, 2026  
 > **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
 > **Turborepo Build Status:** ✅ 3/3 packages compile cleanly with 0 TypeScript errors (`api-gateway`, `db`, `shared-types`)
@@ -8,7 +8,6 @@
 ---
 
 ## ⚠️ Needs Special Attention / Incomplete Queue
-- [ ] **[Phase 2 - `docker-compose.yml` / `packages/db/src/migrate.ts` / `packages/db/src/seed.ts`]** Operational env verification pending: start Docker daemon, launch containers (`docker-compose up -d`), run `pnpm db:migrate` and `pnpm db:seed`.
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/poisson.ts`]** Dynamic calibration of league-specific Dixon-Coles parameters from historical match database is pending.
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/inference.consumer.ts`]** Scheduled background worker to recompute `team_season_ratings` from finished match stats is pending.
 - [ ] **[Phase 5 - `scripts/smoke-test.ts`]** Live end-to-end integration & smoke test verifying REST endpoints and real-time WebSocket tick delivery has not been executed against running Docker services yet.
@@ -54,7 +53,7 @@
 ---
 
 ## Phase 2: Database Schema, Migrations & Seeding
-- **Status:** Code Complete (Env Verification Pending)
+- **Status:** Complete
 - **File Manifest (Load ONLY these files for Phase 2):**
   - `packages/db/package.json`
   - `packages/db/tsconfig.json`
@@ -71,8 +70,8 @@
   - [x] Trigram fuzzy search extension (`pg_trgm`) and indexing on competitions, teams, and players.
   - [x] ML Schema Migration 002 (`002_ml_schema.sql`): extended `match_momentum_ticks` (`momentum_home`, `momentum_away`, `pressure_home`, `pressure_away`, `dominant_team`), added `UNIQUE(match_id, time)` constraints for idempotent ticks upsert, created `team_season_ratings` table.
   - [x] Seed dataset (`seed.ts`) covering 6 major competitions (Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League).
-  - [ ] Start Docker daemon and launch containers (`docker-compose up -d`).
-  - [ ] Execute initial database migration (`pnpm db:migrate`) and seed (`pnpm db:seed`).
+  - [x] Start Docker daemon and launch containers (`docker-compose up -d`).
+  - [x] Execute initial database migration (`pnpm db:migrate`) and seed (`pnpm db:seed`).
 
 ---
 
@@ -155,6 +154,7 @@
 | RES-010 | Phase 4 | `apps/api-gateway/src/ml/live-probability.ts` | Handled near-FT edge cases ($\text{elapsed minutes} \ge 90$) so $\lambda_{\text{remaining}} \to 0$ cleanly reflects the final score without probability distortion. |
 | RES-011 | Phase 3 | `apps/api-gateway/src/ingestion/live-poller.worker.ts`, `apps/api-gateway/src/ingestion/consumers.ts` | Propagated `providerName` through Kafka `MATCH_STATE_DELTA` and `MATCH_EVENTS` payloads and replaced hardcoded `provider_ids->>'mock'` and `id = $1` with `id::text = $1 OR provider_ids->>$2 = $1` so external providers do not trigger UUID cast errors. |
 | RES-012 | Phase 3 | `apps/api-gateway/src/ingestion/fixture-sync.worker.ts`, `apps/api-gateway/src/ingestion/standings-sync.worker.ts` | Replaced SQL string interpolation (`provider_ids->>'${providerName}'`) with parameterized query `provider_ids->>$1 = $2` and added case-insensitive team/competition name fallback when `entity_aliases` is absent. |
+| RES-013 | Phase 2 | `packages/db/migrations/001_foundation.sql` | Replaced invalid table-level `UNIQUE(competition_id, season_id, COALESCE(group_name, ''), team_id)` expression constraint (SQLSTATE 42601, pos 12685) with `CREATE UNIQUE INDEX idx_standings_unique` and changed `idx_matches_date` expression to `((kickoff_at AT TIME ZONE 'UTC')::date)` for PostgreSQL 16 `IMMUTABLE` index compliance. |
 
 ---
 

@@ -279,7 +279,7 @@ CREATE INDEX idx_matches_live ON matches(status) WHERE status IN ('1H', 'HT', '2
 CREATE INDEX idx_matches_competition_season ON matches(competition_id, season_id, matchday);
 CREATE INDEX idx_matches_home_team ON matches(home_team_id, kickoff_at DESC);
 CREATE INDEX idx_matches_away_team ON matches(away_team_id, kickoff_at DESC);
-CREATE INDEX idx_matches_date ON matches((kickoff_at::date));
+CREATE INDEX idx_matches_date ON matches(((kickoff_at AT TIME ZONE 'UTC')::date));
 CREATE INDEX idx_matches_provider_ids ON matches USING gin(provider_ids);
 
 CREATE TRIGGER set_matches_updated_at
@@ -346,9 +346,9 @@ CREATE TABLE standings (
     live_position_delta INT NOT NULL DEFAULT 0,
     is_live BOOLEAN NOT NULL DEFAULT FALSE,
 
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(competition_id, season_id, COALESCE(group_name, ''), team_id)
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE UNIQUE INDEX idx_standings_unique ON standings(competition_id, season_id, COALESCE(group_name, ''), team_id);
 CREATE INDEX idx_standings_lookup ON standings(competition_id, season_id, position);
 CREATE INDEX idx_standings_team ON standings(team_id);
 
