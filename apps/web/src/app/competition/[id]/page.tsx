@@ -202,10 +202,10 @@ export default function CompetitionHubPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0C1217] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-white"
+          className="inline-flex items-center gap-2 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
         >
-          <ArrowLeft className="h-3.5 w-3.5 text-emerald-400" />
-          Back to Broadcast Hub
+          <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+          Matches
         </Link>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -229,43 +229,42 @@ export default function CompetitionHubPage() {
         </div>
       </div>
 
-      {/* Competition Hero */}
-      <section className="telemetry-panel relative overflow-hidden rounded-2xl p-5 sm:p-6">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
-        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Competition Header */}
+      <section className="rounded-lg border border-[#21262D] bg-[#161B22] p-4 sm:p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15 font-mono text-base font-bold text-emerald-300">
+            <div className="flex h-12 w-12 items-center justify-center rounded-md border border-[#30363D] bg-[#0D1117] font-mono text-sm font-bold text-white">
               {standings.competition.code ||
                 getTeamInitials(standings.competition.name, standings.competition.shortName)}
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-emerald-300">
-                  <Radio className="h-3 w-3" />
-                  {standingsData?.isDemo ? 'DEMO STANDINGS' : 'LIVE STANDINGS SYNC'}
+                <span className="inline-flex items-center gap-1.5 rounded border border-[#30363D] bg-[#0D1117] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                  <Radio className="h-3 w-3 text-emerald-400" />
+                  {standingsData?.isDemo ? 'DEMO' : 'LIVE'}
                 </span>
                 <span className="font-mono text-xs text-slate-400">
                   Season {standings.seasonName}
                 </span>
               </div>
-              <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              <h1 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
                 {standings.competition.name}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-4 font-mono text-xs">
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-4 py-2.5">
+          <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3.5 py-2">
               <p className="text-[10px] text-slate-400">CLUBS</p>
-              <p className="mt-0.5 text-lg font-bold text-white">
+              <p className="mt-0.5 text-base font-bold text-white">
                 <RollingNumber
                   value={standings.groups.reduce((acc, g) => acc + g.rows.length, 0)}
                 />
               </p>
             </div>
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-4 py-2.5">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3.5 py-2">
               <p className="text-[10px] text-slate-400">FIXTURES</p>
-              <p className="mt-0.5 text-lg font-bold text-emerald-300">
+              <p className="mt-0.5 text-base font-bold text-emerald-400">
                 <RollingNumber value={fixtures.length} />
               </p>
             </div>

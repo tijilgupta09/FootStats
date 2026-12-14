@@ -2,59 +2,78 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
 import {
-  Activity,
+  Calendar,
+  ChevronDown,
+  ChevronRight,
   Flame,
-  Radio,
   Search,
-  Sparkles,
-  Trophy,
-  Zap,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { CompetitionMatchGroup, MatchSummary } from '@footstats/shared-types';
 import { api } from '@/lib/api';
-import { DEMO_COMPETITION_GROUPS } from '@/lib/demo-telemetry';
+import { getDemoCompetitionGroupsForDate } from '@/lib/demo-telemetry';
 import { useLiveStore } from '@/store/useLiveStore';
 import { SpotlightMatchCard } from '@/components/ui/SpotlightMatchCard';
-import { RollingNumber } from '@/components/ui/RollingNumber';
-import { cn, isFinishedMatchStatus, isLiveMatchStatus } from '@/lib/utils';
+import {
+  cn,
+  formatShortCalendarDate,
+  getDateKeyWithOffset,
+  isFinishedMatchStatus,
+  isLiveMatchStatus,
+} from '@/lib/utils';
 
-type StatusFilter = 'ALL' | 'LIVE' | 'SCHEDULED' | 'FT';
+type StatusFilter = 'ALL' | 'LIVE' | 'FT' | 'SCHEDULED';
+type DateTabOffset = -1 | 0 | 1;
 
-export default function LiveBroadcastDashboardPage() {
+const DATE_TABS: Array<{ offset: DateTabOffset; label: string }> = [
+  { offset: -1, label: 'Yesterday' },
+  { offset: 0, label: 'Today' },
+  { offset: 1, label: 'Tomorrow' },
+];
+
+export default function MatchdayScoreboardPage() {
+  const [dateOffset, setDateOffset] = useState<DateTabOffset>(0);
   const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  const [collapsedCompetitions, setCollapsedCompetitions] = useState<Record<string, boolean>>({});
   const [flashNow, setFlashNow] = useState<number>(() => Date.now());
 
   const matchOverrides = useLiveStore((s) => s.matchOverrides);
   const goalFlashMatchIds = useLiveStore((s) => s.goalFlashMatchIds);
   const activeFlashes = useLiveStore((s) => s.activeFlashes);
-  const dataSource = useLiveStore((s) => s.dataSource);
   const setDataSource = useLiveStore((s) => s.setDataSource);
-  const applyDashboardDelta = useLiveStore((s) => s.applyDashboardDelta);
-  const triggerFlashBanner = useLiveStore((s) => s.triggerFlashBanner);
   const pruneExpiredFlashes = useLiveStore((s) => s.pruneExpiredFlashes);
 
-  const { data: fetchedGroups } = useQuery<{
+  const dateKey = useMemo(() => getDateKeyWithOffset(dateOffset), [dateOffset]);
+
+  const { data: fetchedGroups, isFetching } = useQuery<{
     groups: CompetitionMatchGroup[];
     source: 'live' | 'simulation';
   }>({
-    queryKey: ['matches', 'live', 'dashboard'],
+    queryKey: ['matches', 'scoreboard', dateOffset, dateKey],
     queryFn: async () => {
       try {
-        const live = await api.matches.getLive();
-        if (live && live.length > 0) {
-          return { groups: live, source: 'live' };
+        const res =
+          dateOffset === 0
+            ? await api.matches.getLive()
+            : await api.matches.getByDate(dateKey);
+        if (res && res.length > 0) {
+          return { groups: res, source: 'live' };
         }
-        return { groups: DEMO_COMPETITION_GROUPS, source: 'simulation' };
+        return {
+          groups: getDemoCompetitionGroupsForDate(dateOffset),
+          source: 'simulation',
+        };
       } catch {
-        return { groups: DEMO_COMPETITION_GROUPS, source: 'simulation' };
+        return {
+          groups: getDemoCompetitionGroupsForDate(dateOffset),
+          source: 'simulation',
+        };
       }
     },
-    refetchInterval: 15_000,
+    refetchInterval: dateOffset === 0 ? 15_000 : 60_000,
   });
 
   useEffect(() => {
@@ -72,7 +91,7 @@ export default function LiveBroadcastDashboardPage() {
   }, [pruneExpiredFlashes]);
 
   const groups = useMemo<CompetitionMatchGroup[]>(() => {
-    const raw = fetchedGroups?.groups ?? DEMO_COMPETITION_GROUPS;
+    const raw = fetchedGroups?.groups ?? getDemoCompetitionGroupsForDate(dateOffset);
     return raw.map((group) => ({
       ...group,
       matches: group.matches.map((m): MatchSummary => {
@@ -95,7 +114,7 @@ export default function LiveBroadcastDashboardPage() {
         };
       }),
     }));
-  }, [fetchedGroups, matchOverrides]);
+  }, [fetchedGroups, matchOverrides, dateOffset]);
 
   const filteredGroups = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -128,169 +147,116 @@ export default function LiveBroadcastDashboardPage() {
       .filter((g) => g.matches.length > 0);
   }, [groups, selectedCompetitionId, statusFilter, searchTerm]);
 
-  const kpis = useMemo(() => {
-    const allMatches = groups.flatMap((g) => g.matches);
-    const liveMatches = allMatches.filter((m) => isLiveMatchStatus(m.status));
-    const totalGoals = allMatches.reduce((acc, m) => acc + m.homeScore + m.awayScore, 0);
-    const avgFavProb =
-      allMatches.length > 0
-        ? (allMatches.reduce((acc, m) => {
-            const p = m.predictions;
-            if (!p) return acc + 0.5;
-            return acc + Math.max(p.homeWin, p.awayWin);
-          }, 0) /
-            allMatches.length) *
-          100
-        : 0;
-
-    return {
-      liveCount: liveMatches.length,
-      totalMatches: allMatches.length,
-      totalGoals,
-      avgFavProb,
-    };
+  const totalLiveCount = useMemo(() => {
+    return groups.reduce(
+      (sum, g) => sum + g.matches.filter((m) => isLiveMatchStatus(m.status)).length,
+      0,
+    );
   }, [groups]);
 
-  const handleSimulateGoalFlash = () => {
-    const firstMatch = groups[0]?.matches[0];
-    if (!firstMatch) return;
+  const totalFixtureCount = useMemo(() => {
+    return filteredGroups.reduce((sum, g) => sum + g.matches.length, 0);
+  }, [filteredGroups]);
 
-    const nextHomeScore = firstMatch.homeScore + 1;
-    const nextMinute = (firstMatch.minute ?? 68) + 1;
-
-    applyDashboardDelta({
-      matchId: firstMatch.id,
-      version: Date.now(),
-      timestamp: new Date().toISOString(),
-      type: 'SCORE_UPDATE',
-      homeScore: nextHomeScore,
-      awayScore: firstMatch.awayScore,
-      minute: nextMinute,
-      status: firstMatch.status,
-    });
-
-    triggerFlashBanner({
-      matchId: firstMatch.id,
-      flashType: 'GOAL',
-      teamSide: 'home',
-      playerName: 'Bukayo Saka',
-      message: `GOAL! ${firstMatch.homeTeam.shortName || firstMatch.homeTeam.name} strike at ${nextMinute}'`,
-      homeTeam: firstMatch.homeTeam.shortName || firstMatch.homeTeam.name,
-      awayTeam: firstMatch.awayTeam.shortName || firstMatch.awayTeam.name,
-      homeScore: nextHomeScore,
-      awayScore: firstMatch.awayScore,
-      competition: groups[0]?.competition.shortName || 'UCL',
-      ttl: 8000,
-    });
+  const toggleCompetitionCollapse = (compId: string) => {
+    setCollapsedCompetitions((prev) => ({
+      ...prev,
+      [compId]: !prev[compId],
+    }));
   };
 
   return (
-    <div className="space-y-6">
-      {/* Command Center Hero Telemetry Strip */}
-      <section className="telemetry-panel relative overflow-hidden rounded-2xl p-5 sm:p-6">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/10 blur-3xl" />
-
-        <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-emerald-300">
-                <Radio className="h-3 w-3" />
-                {dataSource === 'live' ? 'LIVE GATEWAY STREAM' : 'DEMO TELEMETRY STREAM'}
-              </span>
-              <span className="font-mono text-[11px] text-slate-400">
-                Dixon-Coles Win Probability • 5s Poller
-              </span>
+    <div className="space-y-4">
+      {/* Matchday Scoreboard Control Bar */}
+      <section className="rounded-lg border border-[#21262D] bg-[#161B22] p-3 sm:p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          {/* Horizontal Date / Matchday Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-md border border-[#21262D] bg-[#0D1117] p-0.5">
+              {DATE_TABS.map((tab) => {
+                const active = dateOffset === tab.offset;
+                return (
+                  <button
+                    key={tab.offset}
+                    type="button"
+                    onClick={() => {
+                      setDateOffset(tab.offset);
+                      setSelectedCompetitionId('ALL');
+                    }}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold transition-colors',
+                      active
+                        ? 'bg-[#21262D] text-white'
+                        : 'text-slate-400 hover:text-slate-200',
+                    )}
+                  >
+                    {tab.offset === 0 && (
+                      <Calendar className="h-3 w-3 text-emerald-400" />
+                    )}
+                    <span>{tab.label}</span>
+                    <span className="hidden font-mono text-[10px] tabular-nums text-slate-500 sm:inline">
+                      {formatShortCalendarDate(tab.offset)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Tactical Broadcast Command Center
-            </h1>
-            <p className="max-w-2xl text-sm text-slate-400">
-              Monitor live match momentum, shifting ML win-probability curves, and real-time goal
-              flash telemetry across Europe&apos;s top competitions.
-            </p>
+
+            <div className="flex items-center gap-2 pl-1 font-mono text-[11px] tabular-nums text-slate-400">
+              <span>{totalFixtureCount} matches</span>
+              {totalLiveCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  {totalLiveCount} live
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleSimulateGoalFlash}
-              className="inline-flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-amber-200 shadow-[0_0_24px_rgba(245,158,11,0.2)] transition-all hover:bg-amber-500/25 hover:text-white"
-            >
-              <Zap className="h-4 w-4 text-amber-400" />
-              Trigger Goal Flash
-            </button>
+          {/* Status Filter & Quick Search */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-md border border-[#21262D] bg-[#0D1117] p-0.5">
+              {(
+                [
+                  { key: 'ALL', label: 'All' },
+                  { key: 'LIVE', label: 'Live' },
+                  { key: 'FT', label: 'Finished' },
+                  { key: 'SCHEDULED', label: 'Upcoming' },
+                ] as Array<{ key: StatusFilter; label: string }>
+              ).map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={() => setStatusFilter(st.key)}
+                  className={cn(
+                    'rounded px-2.5 py-1 text-xs font-medium transition-colors',
+                    statusFilter === st.key
+                      ? 'bg-[#21262D] text-white'
+                      : 'text-slate-400 hover:text-slate-200',
+                  )}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative flex-1 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Filter club or league..."
+                className="h-8 w-full rounded-md border border-[#21262D] bg-[#0D1117] pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#30363D] focus:outline-none sm:w-48"
+              />
+            </div>
           </div>
         </div>
 
-        {/* KPI Metrics Strip */}
-        <div className="relative z-10 mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 p-3.5">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>LIVE IN PLAY</span>
-              <Activity className="h-3.5 w-3.5 text-emerald-400" />
-            </div>
-            <div className="mt-1.5 text-2xl font-bold text-white">
-              <RollingNumber value={kpis.liveCount} highlightOnChange />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 p-3.5">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>TRACKED FIXTURES</span>
-              <Trophy className="h-3.5 w-3.5 text-sky-400" />
-            </div>
-            <div className="mt-1.5 text-2xl font-bold text-white">
-              <RollingNumber value={kpis.totalMatches} />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 p-3.5">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>GOALS BROADCAST</span>
-              <Flame className="h-3.5 w-3.5 text-amber-400" />
-            </div>
-            <div className="mt-1.5 text-2xl font-bold text-emerald-300">
-              <RollingNumber value={kpis.totalGoals} highlightOnChange />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 p-3.5">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>AVG MODEL CONFIDENCE</span>
-              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-            </div>
-            <div className="mt-1.5 text-2xl font-bold text-white">
-              <RollingNumber value={kpis.avgFavProb} decimals={1} suffix="%" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Inline Active Goal Flash Alert Rail */}
-      {activeFlashes.length > 0 && (
-        <section className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-950/35 px-4 py-2.5">
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-            <Flame className="h-3.5 w-3.5 text-amber-400" />
-            ACTIVE FLASHES
-          </span>
-          {activeFlashes.map((f) => (
-            <Link
-              key={f.id}
-              href={`/match/${f.matchId}`}
-              className="rounded-lg border border-amber-400/30 bg-black/40 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:border-emerald-400/50"
-            >
-              {f.message}
-            </Link>
-          ))}
-        </section>
-      )}
-
-      {/* Filter & Competition Selector Bar */}
-      <section className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        {/* Competition Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        {/* League Filter Tabs */}
+        <div className="mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-[#21262D] pt-2.5">
           {[
-            { id: 'ALL', label: 'All Competitions' },
+            { id: 'ALL', label: 'All Leagues' },
             ...groups.map((g) => ({
               id: g.competition.id,
               label: g.competition.shortName || g.competition.name,
@@ -303,61 +269,47 @@ export default function LiveBroadcastDashboardPage() {
                 type="button"
                 onClick={() => setSelectedCompetitionId(pill.id)}
                 className={cn(
-                  'relative rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors',
-                  active ? 'text-black' : 'text-slate-300 hover:bg-white/[0.05] hover:text-white',
+                  'shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                  active
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-[#21262D] bg-[#0D1117] text-slate-400 hover:border-[#30363D] hover:text-white',
                 )}
               >
-                {active && (
-                  <motion.span
-                    layoutId="comp-pill-active"
-                    transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                    className="absolute inset-0 rounded-xl bg-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.4)]"
-                  />
-                )}
-                <span className="relative z-10">{pill.label}</span>
+                {pill.label}
               </button>
             );
           })}
         </div>
-
-        {/* Status Filter + Team Search */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-xl border border-white/[0.08] bg-[#0C1217] p-1">
-            {(['ALL', 'LIVE', 'SCHEDULED', 'FT'] as StatusFilter[]).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={cn(
-                  'rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors',
-                  statusFilter === st
-                    ? 'bg-white/10 text-emerald-300'
-                    : 'text-slate-400 hover:text-white',
-                )}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
-
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Filter club or league..."
-              className="h-9 w-52 rounded-xl border border-white/[0.08] bg-[#0C1217] pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
-            />
-          </div>
-        </div>
       </section>
 
-      {/* Competition-Grouped Spotlight Match Grid */}
-      {filteredGroups.length === 0 ? (
-        <div className="telemetry-panel rounded-2xl p-10 text-center">
+      {/* Active Goal / Card Flash Strip */}
+      {activeFlashes.length > 0 && (
+        <section className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/35 bg-[#121D17] px-3 py-2">
+          <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+            <Flame className="h-3.5 w-3.5 text-amber-400" />
+            Live Update
+          </span>
+          {activeFlashes.map((f) => (
+            <Link
+              key={f.id}
+              href={`/match/${f.matchId}`}
+              className="rounded border border-[#30363D] bg-[#0D1117] px-2 py-0.5 text-xs font-medium text-white hover:border-emerald-500/40"
+            >
+              {f.message}
+            </Link>
+          ))}
+        </section>
+      )}
+
+      {/* Collapsible Competition Scoreboard Groups */}
+      {isFetching && groups.length === 0 ? (
+        <div className="rounded-lg border border-[#21262D] bg-[#161B22] p-10 text-center font-mono text-xs text-slate-400">
+          Loading matchday fixtures...
+        </div>
+      ) : filteredGroups.length === 0 ? (
+        <div className="rounded-lg border border-[#21262D] bg-[#161B22] p-10 text-center">
           <p className="text-sm font-semibold text-slate-300">
-            No fixtures match your current telemetry filter.
+            No matches found for this filter.
           </p>
           <button
             type="button"
@@ -366,52 +318,85 @@ export default function LiveBroadcastDashboardPage() {
               setStatusFilter('ALL');
               setSearchTerm('');
             }}
-            className="mt-3 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-3.5 py-1.5 font-mono text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+            className="mt-3 rounded-md border border-[#30363D] bg-[#0D1117] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#21262D]"
           >
             Reset Filters
           </button>
         </div>
       ) : (
-        <div className="space-y-8">
-          {filteredGroups.map((group) => (
-            <section key={group.competition.id} className="space-y-3">
-              <div className="flex items-center justify-between border-b border-white/[0.07] pb-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#10B981]" />
-                  <h2 className="text-base font-bold tracking-wide text-white">
-                    {group.competition.name}
-                  </h2>
-                  <span className="rounded bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] text-slate-400">
-                    {group.matches.length} FIXTURES
-                  </span>
+        <div className="space-y-4">
+          {filteredGroups.map((group) => {
+            const isCollapsed = Boolean(collapsedCompetitions[group.competition.id]);
+            const liveInGroup = group.matches.filter((m) => isLiveMatchStatus(m.status)).length;
+
+            return (
+              <section
+                key={group.competition.id}
+                className="overflow-hidden rounded-lg border border-[#21262D] bg-[#0D1117]"
+              >
+                {/* Collapsible Competition Header */}
+                <div className="flex items-center justify-between border-b border-[#21262D] bg-[#161B22] px-3.5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleCompetitionCollapse(group.competition.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                    aria-expanded={!isCollapsed}
+                  >
+                    {isCollapsed ? (
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                    )}
+                    <span className="flex h-6 w-8 shrink-0 items-center justify-center rounded border border-[#30363D] bg-[#0D1117] font-mono text-[10px] font-bold text-slate-200">
+                      {group.competition.code || 'INT'}
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="truncate text-sm font-bold text-white">
+                        {group.competition.name}
+                      </h2>
+                    </div>
+                    <span className="rounded bg-[#0D1117] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-slate-400">
+                      {group.matches.length}
+                    </span>
+                    {liveInGroup > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-emerald-400">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        {liveInGroup} LIVE
+                      </span>
+                    )}
+                  </button>
+
+                  <Link
+                    href={`/competition/${group.competition.id}`}
+                    className="ml-3 shrink-0 font-mono text-[11px] font-semibold text-slate-400 transition-colors hover:text-emerald-400"
+                  >
+                    Table →
+                  </Link>
                 </div>
-                <Link
-                  href={`/competition/${group.competition.id}`}
-                  className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-400 transition-colors hover:text-emerald-400"
-                >
-                  Standings Hub →
-                </Link>
-              </div>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {group.matches.map((match) => {
-                  const overlay = matchOverrides[match.id];
-                  const isGoalFlash = (goalFlashMatchIds[match.id] ?? 0) > flashNow;
+                {/* Competition Match Cards Grid */}
+                {!isCollapsed && (
+                  <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-3">
+                    {group.matches.map((match) => {
+                      const overlay = matchOverrides[match.id];
+                      const isGoalFlash = (goalFlashMatchIds[match.id] ?? 0) > flashNow;
 
-                  return (
-                    <SpotlightMatchCard
-                      key={match.id}
-                      match={match}
-                      competitionName={group.competition.shortName || group.competition.name}
-                      competitionCode={group.competition.code}
-                      isGoalFlash={isGoalFlash}
-                      liveOverlay={overlay}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+                      return (
+                        <SpotlightMatchCard
+                          key={match.id}
+                          match={match}
+                          competitionName={group.competition.shortName || group.competition.name}
+                          competitionCode={group.competition.code}
+                          isGoalFlash={isGoalFlash}
+                          liveOverlay={overlay}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

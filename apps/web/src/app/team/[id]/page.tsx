@@ -170,30 +170,28 @@ export default function TeamHubPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0C1217] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-white"
+          className="inline-flex items-center gap-2 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
         >
-          <ArrowLeft className="h-3.5 w-3.5 text-emerald-400" />
-          Back to Broadcast Hub
+          <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+          Matches
         </Link>
 
-        <span className="rounded-lg border border-white/[0.08] bg-[#0C1217] px-2.5 py-1 font-mono text-[11px] text-slate-400">
-          {teamData?.isDemo ? 'DEMO CLUB PROFILE' : 'LIVE DATABASE PROFILE'}
+        <span className="rounded border border-[#21262D] bg-[#161B22] px-2.5 py-1 font-mono text-[10px] text-slate-400">
+          {teamData?.isDemo ? 'DEMO PROFILE' : 'LIVE PROFILE'}
         </span>
       </div>
 
-      {/* Club Telemetry Hero */}
-      <section className="telemetry-panel relative overflow-hidden rounded-2xl p-5 sm:p-6">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/10 blur-3xl" />
-
-        <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+      {/* Club Header */}
+      <section className="rounded-lg border border-[#21262D] bg-[#161B22] p-4 sm:p-5">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15 font-mono text-lg font-bold text-emerald-300">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-[#30363D] bg-[#0D1117] font-mono text-base font-bold text-white">
               {teamCode}
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 {team.countryName && (
-                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-300">
+                  <span className="rounded border border-[#30363D] bg-[#0D1117] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-300">
                     {team.countryName}
                   </span>
                 )}
@@ -203,7 +201,7 @@ export default function TeamHubPage() {
                   </span>
                 )}
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
                 {team.name}
               </h1>
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
@@ -224,26 +222,26 @@ export default function TeamHubPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-4 py-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3.5 py-2.5">
               <p className="font-mono text-[10px] text-slate-400">ELO RATING</p>
-              <p className="mt-1 text-xl font-bold text-emerald-300">
+              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-emerald-400">
                 <RollingNumber value={Math.round(team.currentElo)} />
               </p>
             </div>
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-4 py-3">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3.5 py-2.5">
               <p className="font-mono text-[10px] text-slate-400">SQUAD SIZE</p>
-              <p className="mt-1 text-xl font-bold text-white">
+              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
                 <RollingNumber value={team.squad.length} />
               </p>
             </div>
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-4 py-3">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3.5 py-2.5">
               <p className="font-mono text-[10px] text-slate-400">VALUATION</p>
-              <p className="mt-1 font-mono text-lg font-bold text-sky-300">
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-sky-400">
                 {formatMarketValue(team.marketValueEur)}
               </p>
             </div>
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-4 py-3">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3.5 py-2.5">
               <p className="font-mono text-[10px] text-slate-400">RECENT FORM</p>
               <div className="mt-1.5 flex items-center gap-1">
                 {formTokens.length > 0 ? (

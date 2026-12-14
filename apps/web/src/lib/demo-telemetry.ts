@@ -141,17 +141,19 @@ function makePlayer(
 }
 
 export const DEMO_COMPETITIONS = {
+  epl: makeCompetition('comp-epl', 'Premier League', 'Premier League', 'EPL', 1, CompetitionType.LEAGUE, 'England'),
   ucl: makeCompetition(
     'comp-ucl',
     'UEFA Champions League',
     'Champions League',
     'UCL',
-    1,
+    2,
     CompetitionType.CUP,
     'Europe',
   ),
-  epl: makeCompetition('comp-epl', 'Premier League', 'Premier League', 'EPL', 2, CompetitionType.LEAGUE, 'England'),
   laliga: makeCompetition('comp-laliga', 'La Liga', 'La Liga', 'LAL', 3, CompetitionType.LEAGUE, 'Spain'),
+  serieA: makeCompetition('comp-seriea', 'Serie A', 'Serie A', 'SA', 4, CompetitionType.LEAGUE, 'Italy'),
+  bundesliga: makeCompetition('comp-bundesliga', 'Bundesliga', 'Bundesliga', 'BL', 5, CompetitionType.LEAGUE, 'Germany'),
 };
 
 export const DEMO_COMPETITIONS_LIST: CompetitionWithMeta[] = Object.values(DEMO_COMPETITIONS);
@@ -165,6 +167,10 @@ export const DEMO_TEAMS = {
   inter: makeTeam('team-int', 'Inter Milan', 'Inter', 'INT', 1936, 'Simone Inzaghi', 'Italy', 'San Siro', 'Milan', 75817, 1908, 690_000_000),
   bayern: makeTeam('team-bay', 'Bayern Munich', 'Bayern', 'BAY', 1966, 'Vincent Kompany', 'Germany', 'Allianz Arena', 'Munich', 75024, 1900, 940_000_000),
   atletico: makeTeam('team-atm', 'Atlético Madrid', 'Atlético', 'ATM', 1889, 'Diego Simeone', 'Spain', 'Cívitas Metropolitano', 'Madrid', 70460, 1903, 520_000_000),
+  milan: makeTeam('team-mil', 'AC Milan', 'Milan', 'MIL', 1854, 'Paulo Fonseca', 'Italy', 'San Siro', 'Milan', 75817, 1899, 570_000_000),
+  napoli: makeTeam('team-nap', 'SSC Napoli', 'Napoli', 'NAP', 1862, 'Antonio Conte', 'Italy', 'Stadio Diego Armando Maradona', 'Naples', 54726, 1926, 460_000_000),
+  dortmund: makeTeam('team-bvb', 'Borussia Dortmund', 'Dortmund', 'BVB', 1871, 'Nuri Şahin', 'Germany', 'Signal Iduna Park', 'Dortmund', 81365, 1909, 510_000_000),
+  leverkusen: makeTeam('team-b04', 'Bayer Leverkusen', 'Leverkusen', 'B04', 1918, 'Xabi Alonso', 'Germany', 'BayArena', 'Leverkusen', 30210, 1904, 635_000_000),
 };
 
 export const DEMO_SQUADS: Record<string, Array<Player & { nationalityName: string }>> = {
@@ -274,9 +280,114 @@ export const DEMO_SQUADS: Record<string, Array<Player & { nationalityName: strin
     makePlayer('player-atm-alvarez', 'team-atm', 'Julián Álvarez', 'J. Álvarez', PlayerPosition.ST, 19, '2000-01-31', 'Argentina', 80_000_000),
     makePlayer('player-atm-griezmann', 'team-atm', 'Antoine Griezmann', 'A. Griezmann', PlayerPosition.CF, 7, '1991-03-21', 'France', 25_000_000, 'LEFT'),
   ],
+  'team-mil': [
+    makePlayer('player-mil-maignan', 'team-mil', 'Mike Maignan', 'M. Maignan', PlayerPosition.GK, 16, '1995-07-03', 'France', 38_000_000),
+    makePlayer('player-mil-emerson', 'team-mil', 'Emerson Royal', 'Emerson', PlayerPosition.RB, 22, '1999-01-14', 'Brazil', 18_000_000),
+    makePlayer('player-mil-tomori', 'team-mil', 'Fikayo Tomori', 'F. Tomori', PlayerPosition.CB, 23, '1997-12-19', 'England', 32_000_000),
+    makePlayer('player-mil-thiaw', 'team-mil', 'Malick Thiaw', 'M. Thiaw', PlayerPosition.CB, 28, '2001-08-08', 'Germany', 25_000_000),
+    makePlayer('player-mil-theo', 'team-mil', 'Theo Hernández', 'T. Hernández', PlayerPosition.LB, 19, '1997-10-06', 'France', 60_000_000, 'LEFT'),
+    makePlayer('player-mil-fofana', 'team-mil', 'Youssouf Fofana', 'Y. Fofana', PlayerPosition.CDM, 29, '1999-01-10', 'France', 30_000_000),
+    makePlayer('player-mil-reijnders', 'team-mil', 'Tijjani Reijnders', 'T. Reijnders', PlayerPosition.CM, 14, '1998-07-29', 'Netherlands', 45_000_000),
+    makePlayer('player-mil-pulisic', 'team-mil', 'Christian Pulisic', 'C. Pulisic', PlayerPosition.CAM, 11, '1998-09-18', 'USA', 50_000_000),
+    makePlayer('player-mil-chukwueze', 'team-mil', 'Samuel Chukwueze', 'S. Chukwueze', PlayerPosition.RW, 21, '1999-05-22', 'Nigeria', 20_000_000, 'LEFT'),
+    makePlayer('player-mil-morata', 'team-mil', 'Álvaro Morata', 'Á. Morata', PlayerPosition.ST, 7, '1992-10-23', 'Spain', 16_000_000),
+    makePlayer('player-mil-leao', 'team-mil', 'Rafael Leão', 'R. Leão', PlayerPosition.LW, 10, '1999-06-10', 'Portugal', 75_000_000),
+  ],
+  'team-nap': [
+    makePlayer('player-nap-meret', 'team-nap', 'Alex Meret', 'A. Meret', PlayerPosition.GK, 1, '1997-03-22', 'Italy', 12_000_000, 'LEFT'),
+    makePlayer('player-nap-dilorenzo', 'team-nap', 'Giovanni Di Lorenzo', 'G. Di Lorenzo', PlayerPosition.RB, 22, '1993-08-04', 'Italy', 15_000_000),
+    makePlayer('player-nap-rrahmani', 'team-nap', 'Amir Rrahmani', 'A. Rrahmani', PlayerPosition.CB, 13, '1994-02-24', 'Kosovo', 15_000_000),
+    makePlayer('player-nap-buongiorno', 'team-nap', 'Alessandro Buongiorno', 'A. Buongiorno', PlayerPosition.CB, 4, '1999-06-06', 'Italy', 40_000_000, 'LEFT'),
+    makePlayer('player-nap-olivera', 'team-nap', 'Mathías Olivera', 'M. Olivera', PlayerPosition.LB, 17, '1997-10-31', 'Uruguay', 18_000_000, 'LEFT'),
+    makePlayer('player-nap-lobotka', 'team-nap', 'Stanislav Lobotka', 'S. Lobotka', PlayerPosition.CDM, 68, '1994-11-25', 'Slovakia', 28_000_000),
+    makePlayer('player-nap-anguissa', 'team-nap', 'André-Frank Zambo Anguissa', 'A. Anguissa', PlayerPosition.CM, 99, '1995-11-16', 'Cameroon', 27_000_000),
+    makePlayer('player-nap-mctominay', 'team-nap', 'Scott McTominay', 'S. McTominay', PlayerPosition.CM, 8, '1996-12-08', 'Scotland', 32_000_000),
+    makePlayer('player-nap-politano', 'team-nap', 'Matteo Politano', 'M. Politano', PlayerPosition.RW, 21, '1993-08-03', 'Italy', 12_000_000, 'LEFT'),
+    makePlayer('player-nap-lukaku', 'team-nap', 'Romelu Lukaku', 'R. Lukaku', PlayerPosition.ST, 11, '1993-05-13', 'Belgium', 30_000_000, 'LEFT'),
+    makePlayer('player-nap-kvara', 'team-nap', 'Khvicha Kvaratskhelia', 'K. Kvaratskhelia', PlayerPosition.LW, 77, '2001-02-12', 'Georgia', 85_000_000, 'BOTH'),
+  ],
+  'team-bvb': [
+    makePlayer('player-bvb-kobel', 'team-bvb', 'Gregor Kobel', 'G. Kobel', PlayerPosition.GK, 1, '1997-12-06', 'Switzerland', 40_000_000),
+    makePlayer('player-bvb-ryerson', 'team-bvb', 'Julian Ryerson', 'J. Ryerson', PlayerPosition.RB, 26, '1997-11-17', 'Norway', 20_000_000),
+    makePlayer('player-bvb-anton', 'team-bvb', 'Waldemar Anton', 'W. Anton', PlayerPosition.CB, 3, '1996-07-20', 'Germany', 22_000_000),
+    makePlayer('player-bvb-schlotterbeck', 'team-bvb', 'Nico Schlotterbeck', 'N. Schlotterbeck', PlayerPosition.CB, 4, '1999-12-01', 'Germany', 40_000_000, 'LEFT'),
+    makePlayer('player-bvb-bensebaini', 'team-bvb', 'Ramy Bensebaini', 'R. Bensebaini', PlayerPosition.LB, 5, '1995-04-16', 'Algeria', 10_000_000, 'LEFT'),
+    makePlayer('player-bvb-can', 'team-bvb', 'Emre Can', 'E. Can', PlayerPosition.CDM, 23, '1994-01-12', 'Germany', 10_000_000),
+    makePlayer('player-bvb-gross', 'team-bvb', 'Pascal Groß', 'P. Groß', PlayerPosition.CM, 13, '1991-06-15', 'Germany', 8_000_000),
+    makePlayer('player-bvb-brandt', 'team-bvb', 'Julian Brandt', 'J. Brandt', PlayerPosition.CAM, 10, '1996-05-02', 'Germany', 40_000_000),
+    makePlayer('player-bvb-ade', 'team-bvb', 'Karim Adeyemi', 'K. Adeyemi', PlayerPosition.RW, 27, '2002-01-18', 'Germany', 35_000_000, 'LEFT'),
+    makePlayer('player-bvb-guirassy', 'team-bvb', 'Serhou Guirassy', 'S. Guirassy', PlayerPosition.ST, 9, '1996-03-12', 'Guinea', 40_000_000),
+    makePlayer('player-bvb-gittens', 'team-bvb', 'Jamie Gittens', 'J. Gittens', PlayerPosition.LW, 43, '2004-08-08', 'England', 50_000_000),
+  ],
+  'team-b04': [
+    makePlayer('player-b04-hradecky', 'team-b04', 'Lukáš Hrádecký', 'L. Hrádecký', PlayerPosition.GK, 1, '1989-11-24', 'Finland', 2_500_000),
+    makePlayer('player-b04-tapsoba', 'team-b04', 'Edmond Tapsoba', 'E. Tapsoba', PlayerPosition.CB, 12, '1999-02-02', 'Burkina Faso', 45_000_000),
+    makePlayer('player-b04-tah', 'team-b04', 'Jonathan Tah', 'J. Tah', PlayerPosition.CB, 4, '1996-02-11', 'Germany', 30_000_000),
+    makePlayer('player-b04-hincapie', 'team-b04', 'Piero Hincapié', 'P. Hincapié', PlayerPosition.CB, 3, '2002-01-09', 'Ecuador', 40_000_000, 'LEFT'),
+    makePlayer('player-b04-frimpong', 'team-b04', 'Jeremie Frimpong', 'J. Frimpong', PlayerPosition.RWB, 30, '2000-12-10', 'Netherlands', 50_000_000),
+    makePlayer('player-b04-grimaldo', 'team-b04', 'Álex Grimaldo', 'Á. Grimaldo', PlayerPosition.LWB, 20, '1995-09-20', 'Spain', 45_000_000, 'LEFT'),
+    makePlayer('player-b04-xhaka', 'team-b04', 'Granit Xhaka', 'G. Xhaka', PlayerPosition.CDM, 34, '1992-09-27', 'Switzerland', 20_000_000, 'LEFT'),
+    makePlayer('player-b04-andrich', 'team-b04', 'Robert Andrich', 'R. Andrich', PlayerPosition.CM, 8, '1994-09-22', 'Germany', 17_000_000),
+    makePlayer('player-b04-wirtz', 'team-b04', 'Florian Wirtz', 'F. Wirtz', PlayerPosition.CAM, 10, '2003-05-03', 'Germany', 140_000_000),
+    makePlayer('player-b04-boniface', 'team-b04', 'Victor Boniface', 'V. Boniface', PlayerPosition.ST, 22, '2000-12-23', 'Nigeria', 45_000_000),
+    makePlayer('player-b04-schick', 'team-b04', 'Patrik Schick', 'P. Schick', PlayerPosition.ST, 14, '1996-01-24', 'Czechia', 22_000_000, 'LEFT'),
+  ],
+};
+
+export const DEMO_MATCH_XG: Record<string, { homeXg: number; awayXg: number }> = {
+  'demo-epl-liv-mci': { homeXg: 1.42, awayXg: 0.88 },
+  'demo-ucl-ars-rma': { homeXg: 1.98, awayXg: 1.11 },
+  'demo-ucl-bay-int': { homeXg: 1.64, awayXg: 1.32 },
+  'demo-lal-bar-atm': { homeXg: 2.61, awayXg: 1.74 },
+  'demo-sa-mil-nap': { homeXg: 1.18, awayXg: 1.45 },
+  'demo-bl-b04-bvb': { homeXg: 2.04, awayXg: 0.96 },
+  'demo-yest-ars-liv': { homeXg: 1.87, awayXg: 1.54 },
+  'demo-yest-rma-bar': { homeXg: 1.35, awayXg: 2.12 },
+  'demo-yest-int-bay': { homeXg: 1.09, awayXg: 1.14 },
 };
 
 export const DEMO_COMPETITION_GROUPS: CompetitionMatchGroup[] = [
+  {
+    competition: DEMO_COMPETITIONS.epl,
+    matches: [
+      {
+        id: 'demo-epl-liv-mci',
+        competitionId: DEMO_COMPETITIONS.epl.id,
+        homeTeam: {
+          id: DEMO_TEAMS.liverpool.id,
+          name: DEMO_TEAMS.liverpool.name,
+          shortName: DEMO_TEAMS.liverpool.shortName,
+          logoUrl: null,
+        },
+        awayTeam: {
+          id: DEMO_TEAMS.manCity.id,
+          name: DEMO_TEAMS.manCity.name,
+          shortName: DEMO_TEAMS.manCity.shortName,
+          logoUrl: null,
+        },
+        kickoffAt: '2026-12-14T19:30:00.000Z',
+        status: MatchStatus.FIRST_HALF,
+        minute: 41,
+        addedTime: 2,
+        homeScore: 1,
+        awayScore: 0,
+        homeHtScore: null,
+        awayHtScore: null,
+        homePenScore: null,
+        awayPenScore: null,
+        predictions: { homeWin: 0.57, draw: 0.24, awayWin: 0.19 },
+        recentEvents: [
+          {
+            eventType: EventType.GOAL,
+            minute: 29,
+            addedTime: 0,
+            playerName: 'Mohamed Salah',
+            isHome: true,
+          },
+        ],
+      },
+    ],
+  },
   {
     competition: DEMO_COMPETITIONS.ucl,
     matches: [
@@ -362,47 +473,6 @@ export const DEMO_COMPETITION_GROUPS: CompetitionMatchGroup[] = [
     ],
   },
   {
-    competition: DEMO_COMPETITIONS.epl,
-    matches: [
-      {
-        id: 'demo-epl-liv-mci',
-        competitionId: DEMO_COMPETITIONS.epl.id,
-        homeTeam: {
-          id: DEMO_TEAMS.liverpool.id,
-          name: DEMO_TEAMS.liverpool.name,
-          shortName: DEMO_TEAMS.liverpool.shortName,
-          logoUrl: null,
-        },
-        awayTeam: {
-          id: DEMO_TEAMS.manCity.id,
-          name: DEMO_TEAMS.manCity.name,
-          shortName: DEMO_TEAMS.manCity.shortName,
-          logoUrl: null,
-        },
-        kickoffAt: '2026-12-14T19:30:00.000Z',
-        status: MatchStatus.FIRST_HALF,
-        minute: 41,
-        addedTime: 2,
-        homeScore: 1,
-        awayScore: 0,
-        homeHtScore: null,
-        awayHtScore: null,
-        homePenScore: null,
-        awayPenScore: null,
-        predictions: { homeWin: 0.57, draw: 0.24, awayWin: 0.19 },
-        recentEvents: [
-          {
-            eventType: EventType.GOAL,
-            minute: 29,
-            addedTime: 0,
-            playerName: 'Mohamed Salah',
-            isHome: true,
-          },
-        ],
-      },
-    ],
-  },
-  {
     competition: DEMO_COMPETITIONS.laliga,
     matches: [
       {
@@ -443,13 +513,252 @@ export const DEMO_COMPETITION_GROUPS: CompetitionMatchGroup[] = [
       },
     ],
   },
+  {
+    competition: DEMO_COMPETITIONS.serieA,
+    matches: [
+      {
+        id: 'demo-sa-mil-nap',
+        competitionId: DEMO_COMPETITIONS.serieA.id,
+        homeTeam: {
+          id: DEMO_TEAMS.milan.id,
+          name: DEMO_TEAMS.milan.name,
+          shortName: DEMO_TEAMS.milan.shortName,
+          logoUrl: null,
+        },
+        awayTeam: {
+          id: DEMO_TEAMS.napoli.id,
+          name: DEMO_TEAMS.napoli.name,
+          shortName: DEMO_TEAMS.napoli.shortName,
+          logoUrl: null,
+        },
+        kickoffAt: '2026-12-14T19:45:00.000Z',
+        status: MatchStatus.HALFTIME,
+        minute: 45,
+        addedTime: 2,
+        homeScore: 1,
+        awayScore: 1,
+        homeHtScore: 1,
+        awayHtScore: 1,
+        homePenScore: null,
+        awayPenScore: null,
+        predictions: { homeWin: 0.36, draw: 0.31, awayWin: 0.33 },
+        recentEvents: [
+          {
+            eventType: EventType.GOAL,
+            minute: 42,
+            addedTime: 0,
+            playerName: 'K. Kvaratskhelia',
+            isHome: false,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    competition: DEMO_COMPETITIONS.bundesliga,
+    matches: [
+      {
+        id: 'demo-bl-b04-bvb',
+        competitionId: DEMO_COMPETITIONS.bundesliga.id,
+        homeTeam: {
+          id: DEMO_TEAMS.leverkusen.id,
+          name: DEMO_TEAMS.leverkusen.name,
+          shortName: DEMO_TEAMS.leverkusen.shortName,
+          logoUrl: null,
+        },
+        awayTeam: {
+          id: DEMO_TEAMS.dortmund.id,
+          name: DEMO_TEAMS.dortmund.name,
+          shortName: DEMO_TEAMS.dortmund.shortName,
+          logoUrl: null,
+        },
+        kickoffAt: '2026-12-14T21:30:00.000Z',
+        status: MatchStatus.SECOND_HALF,
+        minute: 81,
+        addedTime: 0,
+        homeScore: 2,
+        awayScore: 0,
+        homeHtScore: 1,
+        awayHtScore: 0,
+        homePenScore: null,
+        awayPenScore: null,
+        predictions: { homeWin: 0.91, draw: 0.07, awayWin: 0.02 },
+        recentEvents: [
+          {
+            eventType: EventType.GOAL,
+            minute: 73,
+            addedTime: 0,
+            playerName: 'Florian Wirtz',
+            isHome: true,
+          },
+        ],
+      },
+    ],
+  },
 ];
+
+export function getDemoCompetitionGroupsForDate(offsetDays: number): CompetitionMatchGroup[] {
+  if (offsetDays < 0) {
+    return [
+      {
+        competition: DEMO_COMPETITIONS.epl,
+        matches: [
+          {
+            id: 'demo-yest-ars-liv',
+            competitionId: DEMO_COMPETITIONS.epl.id,
+            homeTeam: { id: DEMO_TEAMS.arsenal.id, name: DEMO_TEAMS.arsenal.name, shortName: DEMO_TEAMS.arsenal.shortName, logoUrl: null },
+            awayTeam: { id: DEMO_TEAMS.liverpool.id, name: DEMO_TEAMS.liverpool.name, shortName: DEMO_TEAMS.liverpool.shortName, logoUrl: null },
+            kickoffAt: '2026-12-13T16:30:00.000Z',
+            status: MatchStatus.FULL_TIME,
+            minute: 90,
+            addedTime: 5,
+            homeScore: 2,
+            awayScore: 2,
+            homeHtScore: 1,
+            awayHtScore: 1,
+            homePenScore: null,
+            awayPenScore: null,
+            predictions: { homeWin: 0.41, draw: 0.33, awayWin: 0.26 },
+            recentEvents: [{ eventType: EventType.GOAL, minute: 84, addedTime: 0, playerName: 'Mohamed Salah', isHome: false }],
+          },
+        ],
+      },
+      {
+        competition: DEMO_COMPETITIONS.laliga,
+        matches: [
+          {
+            id: 'demo-yest-rma-bar',
+            competitionId: DEMO_COMPETITIONS.laliga.id,
+            homeTeam: { id: DEMO_TEAMS.realMadrid.id, name: DEMO_TEAMS.realMadrid.name, shortName: DEMO_TEAMS.realMadrid.shortName, logoUrl: null },
+            awayTeam: { id: DEMO_TEAMS.barcelona.id, name: DEMO_TEAMS.barcelona.name, shortName: DEMO_TEAMS.barcelona.shortName, logoUrl: null },
+            kickoffAt: '2026-12-13T20:00:00.000Z',
+            status: MatchStatus.FULL_TIME,
+            minute: 90,
+            addedTime: 3,
+            homeScore: 1,
+            awayScore: 3,
+            homeHtScore: 1,
+            awayHtScore: 1,
+            homePenScore: null,
+            awayPenScore: null,
+            predictions: { homeWin: 0.04, draw: 0.08, awayWin: 0.88 },
+            recentEvents: [{ eventType: EventType.GOAL, minute: 79, addedTime: 0, playerName: 'Raphinha', isHome: false }],
+          },
+        ],
+      },
+      {
+        competition: DEMO_COMPETITIONS.serieA,
+        matches: [
+          {
+            id: 'demo-yest-int-bay',
+            competitionId: DEMO_COMPETITIONS.serieA.id,
+            homeTeam: { id: DEMO_TEAMS.inter.id, name: DEMO_TEAMS.inter.name, shortName: DEMO_TEAMS.inter.shortName, logoUrl: null },
+            awayTeam: { id: DEMO_TEAMS.milan.id, name: DEMO_TEAMS.milan.name, shortName: DEMO_TEAMS.milan.shortName, logoUrl: null },
+            kickoffAt: '2026-12-13T19:45:00.000Z',
+            status: MatchStatus.FULL_TIME,
+            minute: 90,
+            addedTime: 4,
+            homeScore: 2,
+            awayScore: 1,
+            homeHtScore: 1,
+            awayHtScore: 0,
+            homePenScore: null,
+            awayPenScore: null,
+            predictions: { homeWin: 0.78, draw: 0.16, awayWin: 0.06 },
+            recentEvents: [{ eventType: EventType.GOAL, minute: 71, addedTime: 0, playerName: 'Nicolò Barella', isHome: true }],
+          },
+        ],
+      },
+    ];
+  }
+
+  if (offsetDays > 0) {
+    return [
+      {
+        competition: DEMO_COMPETITIONS.ucl,
+        matches: [
+          {
+            id: 'demo-tom-mci-bay',
+            competitionId: DEMO_COMPETITIONS.ucl.id,
+            homeTeam: { id: DEMO_TEAMS.manCity.id, name: DEMO_TEAMS.manCity.name, shortName: DEMO_TEAMS.manCity.shortName, logoUrl: null },
+            awayTeam: { id: DEMO_TEAMS.bayern.id, name: DEMO_TEAMS.bayern.name, shortName: DEMO_TEAMS.bayern.shortName, logoUrl: null },
+            kickoffAt: '2026-12-15T20:00:00.000Z',
+            status: MatchStatus.SCHEDULED,
+            minute: null,
+            addedTime: 0,
+            homeScore: 0,
+            awayScore: 0,
+            homeHtScore: null,
+            awayHtScore: null,
+            homePenScore: null,
+            awayPenScore: null,
+            predictions: { homeWin: 0.47, draw: 0.25, awayWin: 0.28 },
+            recentEvents: [],
+          },
+        ],
+      },
+      {
+        competition: DEMO_COMPETITIONS.bundesliga,
+        matches: [
+          {
+            id: 'demo-tom-bvb-b04',
+            competitionId: DEMO_COMPETITIONS.bundesliga.id,
+            homeTeam: { id: DEMO_TEAMS.dortmund.id, name: DEMO_TEAMS.dortmund.name, shortName: DEMO_TEAMS.dortmund.shortName, logoUrl: null },
+            awayTeam: { id: DEMO_TEAMS.leverkusen.id, name: DEMO_TEAMS.leverkusen.name, shortName: DEMO_TEAMS.leverkusen.shortName, logoUrl: null },
+            kickoffAt: '2026-12-15T19:30:00.000Z',
+            status: MatchStatus.SCHEDULED,
+            minute: null,
+            addedTime: 0,
+            homeScore: 0,
+            awayScore: 0,
+            homeHtScore: null,
+            awayHtScore: null,
+            homePenScore: null,
+            awayPenScore: null,
+            predictions: { homeWin: 0.34, draw: 0.27, awayWin: 0.39 },
+            recentEvents: [],
+          },
+        ],
+      },
+      {
+        competition: DEMO_COMPETITIONS.laliga,
+        matches: [
+          {
+            id: 'demo-tom-atm-rma',
+            competitionId: DEMO_COMPETITIONS.laliga.id,
+            homeTeam: { id: DEMO_TEAMS.atletico.id, name: DEMO_TEAMS.atletico.name, shortName: DEMO_TEAMS.atletico.shortName, logoUrl: null },
+            awayTeam: { id: DEMO_TEAMS.realMadrid.id, name: DEMO_TEAMS.realMadrid.name, shortName: DEMO_TEAMS.realMadrid.shortName, logoUrl: null },
+            kickoffAt: '2026-12-15T20:00:00.000Z',
+            status: MatchStatus.SCHEDULED,
+            minute: null,
+            addedTime: 0,
+            homeScore: 0,
+            awayScore: 0,
+            homeHtScore: null,
+            awayHtScore: null,
+            homePenScore: null,
+            awayPenScore: null,
+            predictions: { homeWin: 0.31, draw: 0.28, awayWin: 0.41 },
+            recentEvents: [],
+          },
+        ],
+      },
+    ];
+  }
+
+  return DEMO_COMPETITION_GROUPS;
+}
 
 function findDemoMatchSummary(matchId: string): {
   summary: MatchSummary;
   competition: Competition;
 } {
-  for (const group of DEMO_COMPETITION_GROUPS) {
+  const allDays = [
+    ...DEMO_COMPETITION_GROUPS,
+    ...getDemoCompetitionGroupsForDate(-1),
+    ...getDemoCompetitionGroupsForDate(1),
+  ];
+  for (const group of allDays) {
     const found = group.matches.find((m) => m.id === matchId);
     if (found) {
       return { summary: found, competition: group.competition };
@@ -585,6 +894,7 @@ export function getDemoMatchDetail(matchId: string): MatchDetailResponse {
     { time: '68', matchId, minute: summary.minute ?? 68, homeWinProb: summary.predictions?.homeWin ?? 0.64, drawProb: summary.predictions?.draw ?? 0.22, awayWinProb: summary.predictions?.awayWin ?? 0.14, homeXgLive: 1.98, awayXgLive: 1.11, triggerEvent: null, modelVersion: 'dc-v2.1' },
   ];
 
+  const xgPair = DEMO_MATCH_XG[matchId] ?? { homeXg: 1.98, awayXg: 1.11 };
   return {
     match: {
       id: matchId,
@@ -637,8 +947,8 @@ export function getDemoMatchDetail(matchId: string): MatchDetailResponse {
       stats: {
         home: {
           possession: 56,
-          xg: 1.98,
-          xgot: 2.24,
+          xg: xgPair.homeXg,
+          xgot: Number((xgPair.homeXg * 1.13).toFixed(2)),
           totalShots: 14,
           shotsOnTarget: 6,
           shotsInsideBox: 10,
@@ -658,8 +968,8 @@ export function getDemoMatchDetail(matchId: string): MatchDetailResponse {
         },
         away: {
           possession: 44,
-          xg: 1.11,
-          xgot: 1.29,
+          xg: xgPair.awayXg,
+          xgot: Number((xgPair.awayXg * 1.16).toFixed(2)),
           totalShots: 9,
           shotsOnTarget: 4,
           shotsInsideBox: 6,
@@ -756,18 +1066,22 @@ export function getDemoStandings(competitionId: string): StandingsResponse {
   const teamsPool =
     competition.id === 'comp-laliga'
       ? [DEMO_TEAMS.barcelona, DEMO_TEAMS.realMadrid, DEMO_TEAMS.atletico]
-      : competition.id === 'comp-ucl'
-        ? [
-            DEMO_TEAMS.liverpool,
-            DEMO_TEAMS.barcelona,
-            DEMO_TEAMS.arsenal,
-            DEMO_TEAMS.inter,
-            DEMO_TEAMS.bayern,
-            DEMO_TEAMS.realMadrid,
-            DEMO_TEAMS.manCity,
-            DEMO_TEAMS.atletico,
-          ]
-        : [DEMO_TEAMS.liverpool, DEMO_TEAMS.arsenal, DEMO_TEAMS.manCity];
+      : competition.id === 'comp-seriea'
+        ? [DEMO_TEAMS.inter, DEMO_TEAMS.napoli, DEMO_TEAMS.milan]
+        : competition.id === 'comp-bundesliga'
+          ? [DEMO_TEAMS.bayern, DEMO_TEAMS.leverkusen, DEMO_TEAMS.dortmund]
+          : competition.id === 'comp-ucl'
+            ? [
+                DEMO_TEAMS.liverpool,
+                DEMO_TEAMS.barcelona,
+                DEMO_TEAMS.arsenal,
+                DEMO_TEAMS.inter,
+                DEMO_TEAMS.bayern,
+                DEMO_TEAMS.realMadrid,
+                DEMO_TEAMS.manCity,
+                DEMO_TEAMS.atletico,
+              ]
+            : [DEMO_TEAMS.liverpool, DEMO_TEAMS.arsenal, DEMO_TEAMS.manCity];
 
   const rows: StandingRow[] = teamsPool.map((team, idx) => {
     const played = 15;

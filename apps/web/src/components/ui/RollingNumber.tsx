@@ -61,8 +61,8 @@ export function RollingNumber({
   return (
     <span
       className={cn(
-        'inline-block font-mono tabular-nums transition-colors duration-300',
-        flashPulse && 'text-[#00E599] drop-shadow-[0_0_10px_rgba(0,229,153,0.65)]',
+        'inline-block tabular-nums transition-colors duration-300',
+        flashPulse && 'text-emerald-400',
         className,
       )}
     >

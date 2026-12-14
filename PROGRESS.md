@@ -1,6 +1,6 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 14, 2026 (Phase 6 Complete — API Response Normalizer, Squad/Lineup Matching, Competition Hub, Team Hub, Player Profile `/player/[id]`, News & Search built & verified)  
+> **Last Updated:** December 14, 2026 (Phase 6 Redesign Complete — FotMob/SofaScore/Cricbuzz Matchday Scoreboard, Collapsible Leagues, Authentic `#0D1117`/`#161B22` Broadcast Surfaces, & 5-Tab Match Center built & verified)  
 > **Previous Update:** December 14, 2026  
 > **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
 > **Turborepo Build Status:** ✅ `api-gateway` (`tsc --noEmit -p apps/api-gateway/tsconfig.json`) and `apps/web` (`tsc --noEmit` & `next build`) compile cleanly with 0 TypeScript errors
@@ -173,8 +173,9 @@
   - [x] Implement typed REST client & backend snake_case/camelCase API response normalizer (`src/lib/api.ts`), formatting utilities (`src/lib/utils.ts`), and offline per-club demo telemetry fallback (`src/lib/demo-telemetry.ts`) consuming `@footstats/shared-types`.
   - [x] Implement Socket.io client (`src/lib/socket.ts`) and `useSocket` hooks (`src/hooks/useSocket.ts`) subscribing to `room:dashboard`, `room:match:<id>`, and `room:competition:<id>`.
   - [x] Implement Zustand live store (`src/store/useLiveStore.ts`) for real-time score updates, Goal Flash border/banner triggers, null-safe event normalization, and probability/momentum ticks.
-  - [x] Build night-stadium obsidian theme (`src/app/globals.css`), root layout (`src/app/layout.tsx`), `BroadcastHeader` + persistent Live Broadcast Ticker, interactive primitives (`RollingNumber`, `SpotlightMatchCard`), and Live Broadcast Dashboard (`src/app/page.tsx`).
-  - [x] Build Match Center (`src/app/match/[id]/page.tsx`) with interactive `TacticalPitchSVG`, `ProbabilityMomentumChart`, match telemetry matrix, null-safe real-time event timeline, and squad-reconciled lineups (`reconcileMatchLineupsWithSquads`).
+  - [x] Build crisp `#0D1117` / `#161B22` broadcast theme (`src/app/globals.css`), root layout (`src/app/layout.tsx`), `BroadcastHeader` + live score strip, `RollingNumber`, and `SpotlightMatchCard` with real live xG, minute badge, latest event snippet, club accent crests, and win-probability split bar (removed AI hero/KPI filler and glow effects).
+  - [x] Build Matchday Scoreboard (`src/app/page.tsx`) with horizontal `Yesterday | Today | Tomorrow` date selector and collapsible competition headers (Premier League, Champions League, La Liga, Serie A, Bundesliga).
+  - [x] Build 5-tab Match Center (`src/app/match/[id]/page.tsx`): **Summary & Timeline**, **Lineups & Pitch** (clickable players opening `/player/[id]`), **Stats & xG** (side-by-side comparison bars), **ML Odds & Momentum** (Recharts curves), and **Table** (live competition standings).
   - [x] Build Competition Hub & interactive standings (`src/app/competition/[id]/page.tsx`) with clickable club links, `W D L W W` form badges, and league fixtures.
   - [x] Build Team Hub (`src/app/team/[id]/page.tsx`) with `GK`/`DEF`/`MID`/`FWD` grouped squad roster, recent form, and ELO trend chart.
   - [x] Build Cricbuzz/FotMob-style Player Profile & Stats Page (`src/app/player/[id]/page.tsx`) with bio, season telemetry cards, per-90 breakdown, and match log.

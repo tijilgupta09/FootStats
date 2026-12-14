@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  --font-space-grotesk: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-jetbrains-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   color-scheme: dark;
 }
@@ -11,41 +11,24 @@
 @layer base {
   html,
   body {
-    background-color: #070b0e;
-    color: #e2e8f0;
-    font-family: var(--font-space-grotesk);
+    background-color: #0d1117;
+    color: #e6edf3;
+    font-family: var(--font-sans);
     overflow-x: hidden;
   }
 
   * {
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: #21262d;
   }
 }
 
-/* Night-stadium obsidian tactical pitch coordinate grid */
-.bg-tactical-grid {
-  background-image:
-    linear-gradient(to right, rgba(16, 185, 129, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(16, 185, 129, 0.045) 1px, transparent 1px),
-    radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.09), transparent 58%);
-  background-size: 32px 32px, 32px 32px, 100% 100%;
-}
-
-/* Dual stadium floodlight radial beams */
-.stadium-floodlights {
-  background:
-    radial-gradient(65% 42% at 15% -5%, rgba(16, 185, 129, 0.14), transparent 70%),
-    radial-gradient(60% 38% at 85% -5%, rgba(56, 189, 248, 0.11), transparent 72%);
-}
-
-/* Obsidian broadcast telemetry card surface */
+/* Crisp FotMob / SofaScore / Cricbuzz elevated card surface */
 .telemetry-panel {
-  background: rgba(12, 18, 23, 0.88);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  background-color: #161b22;
+  border: 1px solid #21262d;
 }
 
-/* Animated Goal Flash moving conic border beam */
+/* Animated Goal Flash border indicator */
 @keyframes goal-beam-spin {
   from {
     transform: rotate(0deg);
@@ -66,10 +49,9 @@
   inset: -120%;
   background: conic-gradient(
     from 0deg,
-    transparent 0deg 220deg,
-    #10b981 265deg,
-    #f59e0b 305deg,
-    #00e599 340deg,
+    transparent 0deg 240deg,
+    #10b981 285deg,
+    #f59e0b 325deg,
     transparent 360deg
   );
   animation: goal-beam-spin 2.1s linear infinite;
@@ -89,7 +71,7 @@
 .ticker-marquee {
   display: flex;
   width: max-content;
-  animation: ticker-marquee-scroll 34s linear infinite;
+  animation: ticker-marquee-scroll 38s linear infinite;
 }
 
 .ticker-marquee:hover {
@@ -103,14 +85,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #070b0e;
+  background: #0d1117;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
+  background: #30363d;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 185, 129, 0.45);
+  background: #484f58;
 }

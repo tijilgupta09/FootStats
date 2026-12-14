@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Crosshair, Flame, Layers, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { Activity, Crosshair, Flame, Layers, ShieldAlert, X } from 'lucide-react';
 import {
   CARD_EVENTS,
   EventType,
@@ -157,18 +157,18 @@ export function TacticalPitchSVG({
   const awayXI = lineups?.away?.startingXi ?? [];
 
   return (
-    <div className="telemetry-panel relative overflow-hidden rounded-2xl p-4">
+    <div className="relative overflow-hidden rounded-lg border border-[#21262D] bg-[#161B22] p-4">
       {/* Header & Layer Controls */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10">
-            <Crosshair className="h-4 w-4 text-emerald-400" />
+          <div className="flex h-7 w-7 items-center justify-center rounded border border-[#30363D] bg-[#0D1117]">
+            <Crosshair className="h-3.5 w-3.5 text-emerald-400" />
           </div>
           <div>
-            <h2 className="text-sm font-bold tracking-wide text-white">
-              TACTICAL PITCH TELEMETRY
+            <h2 className="text-xs font-bold uppercase tracking-wider text-white">
+              Tactical Pitch Map
             </h2>
-            <p className="font-mono text-[11px] text-slate-400">
+            <p className="font-mono text-[11px] tabular-nums text-slate-400">
               {homeTeamName} ({lineups?.home?.formation ?? '4-3-3'}) vs {awayTeamName} (
               {lineups?.away?.formation ?? '4-2-3-1'})
             </p>
@@ -180,10 +180,10 @@ export function TacticalPitchSVG({
             type="button"
             onClick={() => setShowFormations((v) => !v)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
+              'inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
               showFormations
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white',
+                : 'border-[#30363D] bg-[#0D1117] text-slate-400 hover:text-white',
             )}
           >
             <Layers className="h-3 w-3" />
@@ -193,33 +193,33 @@ export function TacticalPitchSVG({
             type="button"
             onClick={() => setShowHeatZones((v) => !v)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
+              'inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
               showHeatZones
                 ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white',
+                : 'border-[#30363D] bg-[#0D1117] text-slate-400 hover:text-white',
             )}
           >
             <Flame className="h-3 w-3" />
-            Heat Zones
+            Pressure
           </button>
           <button
             type="button"
             onClick={() => setShowEvents((v) => !v)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
+              'inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
               showEvents
                 ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-                : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white',
+                : 'border-[#30363D] bg-[#0D1117] text-slate-400 hover:text-white',
             )}
           >
-            <Sparkles className="h-3 w-3" />
-            Event Pins ({events.length})
+            <Activity className="h-3 w-3" />
+            Events ({events.length})
           </button>
         </div>
       </div>
 
       {/* Interactive Pitch Viewport */}
-      <div className="relative overflow-hidden rounded-xl border border-emerald-500/20 bg-[#060E0B]">
+      <div className="relative overflow-hidden rounded-md border border-[#21262D] bg-[#060E0B]">
         <svg
           viewBox={`0 0 ${PITCH_W} ${PITCH_H}`}
           className="h-auto w-full select-none"
@@ -613,7 +613,7 @@ export function TacticalPitchSVG({
         </div>
         <span className="flex items-center gap-1 font-mono text-[10px] text-slate-500">
           <ShieldAlert className="h-3 w-3 text-amber-400" />
-          Click any pitch pin to inspect shot xG & event telemetry
+          Click any player node for profile or pin for shot xG
         </span>
       </div>
     </div>

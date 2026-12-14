@@ -76,3 +76,86 @@ export function formatKickoffTime(isoString: string): string {
   if (Number.isNaN(date.getTime())) return '--:--';
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
+
+const TEAM_COLOR_MAP: Record<string, string> = {
+  arsenal: '#EF0107',
+  ars: '#EF0107',
+  'real madrid': '#FEBE10',
+  rma: '#FEBE10',
+  liverpool: '#C8102E',
+  liv: '#C8102E',
+  'manchester city': '#6CABDD',
+  'man city': '#6CABDD',
+  mci: '#6CABDD',
+  barcelona: '#A50044',
+  'fc barcelona': '#A50044',
+  bar: '#A50044',
+  'inter milan': '#0068A8',
+  inter: '#0068A8',
+  int: '#0068A8',
+  'bayern munich': '#DC052D',
+  bayern: '#DC052D',
+  bay: '#DC052D',
+  'atlético madrid': '#CB3524',
+  'atletico madrid': '#CB3524',
+  atlético: '#CB3524',
+  atm: '#CB3524',
+  'ac milan': '#FB090B',
+  milan: '#FB090B',
+  mil: '#FB090B',
+  napoli: '#12A0D7',
+  nap: '#12A0D7',
+  juventus: '#E2E8F0',
+  juv: '#E2E8F0',
+  'borussia dortmund': '#FDE100',
+  dortmund: '#FDE100',
+  bvb: '#FDE100',
+  'bayer leverkusen': '#E32221',
+  leverkusen: '#E32221',
+  b04: '#E32221',
+  chelsea: '#034694',
+  che: '#034694',
+  'manchester united': '#DA291C',
+  mun: '#DA291C',
+  tottenham: '#132257',
+  tot: '#132257',
+  psg: '#004170',
+  'paris saint-germain': '#004170',
+};
+
+/** Return authentic club accent color for crests and probability bars. */
+export function getTeamAccentColor(
+  name: string,
+  shortName?: string | null,
+  fallback = '#10B981',
+): string {
+  const keys = [name, shortName ?? '']
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
+  for (const k of keys) {
+    if (TEAM_COLOR_MAP[k]) return TEAM_COLOR_MAP[k];
+  }
+  const src = keys[0] ?? 'club';
+  let hash = 0;
+  for (let i = 0; i < src.length; i += 1) {
+    hash = (hash * 31 + src.charCodeAt(i)) % 360;
+  }
+  return fallback || `hsl(${hash}, 68%, 52%)`;
+}
+
+/** Format a local YYYY-MM-DD date string shifted by offsetDays (-1, 0, +1). */
+export function getDateKeyWithOffset(offsetDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/** Format short calendar label e.g. "Dec 14" for date selector tabs. */
+export function formatShortCalendarDate(offsetDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}

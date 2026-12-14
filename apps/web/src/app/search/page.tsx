@@ -8,7 +8,6 @@ import {
   ArrowUpRight,
   Search,
   Shield,
-  Sparkles,
   Trophy,
   User,
 } from 'lucide-react';
@@ -84,10 +83,10 @@ function ScoutSearchContent() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0C1217] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-white"
+          className="inline-flex items-center gap-2 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
         >
-          <ArrowLeft className="h-3.5 w-3.5 text-emerald-400" />
-          Back to Broadcast Hub
+          <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+          Matches
         </Link>
 
         {debouncedQuery.length >= 2 && searchData && (
@@ -98,28 +97,21 @@ function ScoutSearchContent() {
         )}
       </div>
 
-      {/* Search Hero */}
-      <section className="telemetry-panel rounded-2xl p-5 sm:p-6">
-        <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-emerald-400">
-          <Sparkles className="h-3.5 w-3.5" />
-          PostgreSQL pg_trgm Fuzzy Scout Index
-        </div>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-          Global Scout Search
+      {/* Search Header */}
+      <section className="rounded-lg border border-[#21262D] bg-[#161B22] p-4 sm:p-5">
+        <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+          Search Teams, Players &amp; Leagues
         </h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Instantly locate clubs, players, and competitions across the FootStats database.
-        </p>
 
-        <div className="relative mt-5">
-          <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-emerald-400" />
+        <div className="relative mt-4">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400" />
           <input
             type="text"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             placeholder="Search club, player, or competition (min 2 characters)..."
             autoFocus
-            className="h-12 w-full rounded-xl border border-white/[0.1] bg-[#070B0E] pl-12 pr-4 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none"
+            className="h-11 w-full rounded-md border border-[#21262D] bg-[#0D1117] pl-10 pr-4 text-sm text-white placeholder:text-slate-500 focus:border-[#30363D] focus:outline-none"
           />
         </div>
 

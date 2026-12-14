@@ -191,25 +191,25 @@ export function ProbabilityMomentumChart({
   }, [events, probData]);
 
   return (
-    <div className="telemetry-panel rounded-2xl p-4 sm:p-5">
+    <div className="rounded-lg border border-[#21262D] bg-[#161B22] p-4 sm:p-5">
       {/* KPI Header */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-400/30 bg-sky-500/10">
-            <TrendingUp className="h-4 w-4 text-sky-400" />
+          <div className="flex h-7 w-7 items-center justify-center rounded border border-[#30363D] bg-[#0D1117]">
+            <TrendingUp className="h-3.5 w-3.5 text-sky-400" />
           </div>
           <div>
-            <h2 className="text-sm font-bold tracking-wide text-white">
-              LIVE WIN PROBABILITY &amp; 20-MIN MOMENTUM SWING
+            <h2 className="text-xs font-bold uppercase tracking-wider text-white">
+              Win Probability &amp; Momentum Swing
             </h2>
             <p className="font-mono text-[11px] text-slate-400">
-              Dixon-Coles time-decay probability curve + exponential pressure index
+              Dixon-Coles time-decay probability + 20-min pressure index
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#070B0E] px-3 py-1.5 font-mono text-xs">
+          <div className="flex items-center gap-3 rounded-md border border-[#21262D] bg-[#0D1117] px-3 py-1 font-mono text-xs tabular-nums">
             <span className="text-emerald-300">
               {homeLabel}{' '}
               <RollingNumber value={latestProb.homeWin} decimals={1} suffix="%" className="font-bold" />
@@ -227,12 +227,12 @@ export function ProbabilityMomentumChart({
 
           <span
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider',
+              'inline-flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider',
               latestMomentum.dominantTeam === 'home'
                 ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
                 : latestMomentum.dominantTeam === 'away'
                   ? 'border-sky-500/35 bg-sky-500/15 text-sky-300'
-                  : 'border-white/10 bg-white/5 text-slate-300',
+                  : 'border-[#30363D] bg-[#0D1117] text-slate-300',
             )}
           >
             <Activity className="h-3 w-3" />
@@ -313,7 +313,7 @@ export function ProbabilityMomentumChart({
       </div>
 
       {/* Bottom Chart: 20-Minute Exponential Momentum Swing Bar */}
-      <div className="mt-4 border-t border-white/[0.06] pt-3">
+      <div className="mt-4 border-t border-[#21262D] pt-3">
         <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
           <span>20-Minute Momentum Swing ({homeLabel} ↑ / {awayLabel} ↓)</span>
           <span>Exponential Decay k = 0.08</span>

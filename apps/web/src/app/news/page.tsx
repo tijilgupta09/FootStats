@@ -97,33 +97,29 @@ export default function NewsIntelPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0C1217] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-white"
+          className="inline-flex items-center gap-2 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
         >
-          <ArrowLeft className="h-3.5 w-3.5 text-emerald-400" />
-          Back to Broadcast Hub
+          <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+          Matches
         </Link>
 
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
-          <Radio className="h-3 w-3" />
-          {newsData?.isDemo ? 'DEMO INTEL WIRE' : 'LIVE INTEL WIRE'}
+        <span className="inline-flex items-center gap-1.5 rounded border border-[#21262D] bg-[#161B22] px-2.5 py-1 font-mono text-[10px] text-slate-300">
+          <Radio className="h-3 w-3 text-emerald-400" />
+          {newsData?.isDemo ? 'DEMO WIRE' : 'LIVE WIRE'}
         </span>
       </div>
 
-      {/* Hero */}
-      <section className="telemetry-panel relative overflow-hidden rounded-2xl p-5 sm:p-6">
+      {/* Header */}
+      <section className="rounded-lg border border-[#21262D] bg-[#161B22] p-4 sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-emerald-400">
+            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-emerald-400">
               <Newspaper className="h-3.5 w-3.5" />
-              FootStats Tactical Wire
+              Football News
             </div>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Football Intelligence Feed
+            <h1 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
+              News &amp; Match Reports
             </h1>
-            <p className="mt-1 max-w-2xl text-sm text-slate-400">
-              Real-time tactical briefings, injury bulletins, transfer updates, and match reports
-              indexed by competition and category.
-            </p>
           </div>
 
           <div className="relative w-full lg:w-72">

@@ -13,8 +13,8 @@ import {
   Globe,
   Ruler,
   Shield,
-  Sparkles,
   Timer,
+  TrendingUp,
   User,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -239,43 +239,41 @@ export default function PlayerProfilePage() {
         <div className="flex items-center gap-2">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0C1217] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-white"
+            className="inline-flex items-center gap-2 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
           >
-            <ArrowLeft className="h-3.5 w-3.5 text-emerald-400" />
-            Broadcast Hub
+            <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+            Matches
           </Link>
           {player.currentTeamId && (
             <Link
               href={`/team/${encodeURIComponent(player.currentTeamId)}`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C1217] px-3 py-1.5 text-xs font-semibold text-emerald-300 transition-colors hover:border-emerald-400/50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-emerald-400 transition-colors hover:border-[#30363D]"
             >
               <Shield className="h-3.5 w-3.5" />
-              {player.teamShortName || player.teamName || 'Club Hub'}
+              {player.teamShortName || player.teamName || 'Club'}
             </Link>
           )}
         </div>
 
-        <span className="rounded-lg border border-white/[0.08] bg-[#0C1217] px-2.5 py-1 font-mono text-[11px] text-slate-400">
-          {playerData?.isDemo ? 'DEMO PLAYER TELEMETRY' : 'LIVE SCOUT PROFILE'}
+        <span className="rounded border border-[#21262D] bg-[#161B22] px-2.5 py-1 font-mono text-[10px] text-slate-400">
+          {playerData?.isDemo ? 'DEMO PROFILE' : 'LIVE PROFILE'}
         </span>
       </div>
 
-      {/* Cricbuzz / FotMob Style Player Bio Hero */}
-      <section className="telemetry-panel relative overflow-hidden rounded-2xl p-5 sm:p-6">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/12 blur-3xl" />
-
-        <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+      {/* Cricbuzz / FotMob Style Player Bio Header */}
+      <section className="rounded-lg border border-[#21262D] bg-[#161B22] p-4 sm:p-5">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-4">
-            <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/40 bg-[#070B0E] font-mono text-2xl font-bold text-emerald-300 shadow-[0_0_24px_rgba(16,185,129,0.2)]">
+            <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-[#30363D] bg-[#0D1117] font-mono text-xl font-bold text-white">
               {player.shirtNumber != null ? `#${player.shirtNumber}` : getTeamInitials(player.name)}
-              <span className="absolute -bottom-2 rounded-md border border-emerald-400/40 bg-emerald-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-black">
+              <span className="absolute -bottom-2 rounded border border-[#30363D] bg-emerald-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-black">
                 {player.position || posGroup}
               </span>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                <span className="rounded border border-[#30363D] bg-[#0D1117] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
                   {posGroup} • {player.position || 'PLAYER'}
                 </span>
                 {player.nationalityName && (
@@ -286,7 +284,7 @@ export default function PlayerProfilePage() {
                 )}
               </div>
 
-              <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
                 {player.name}
               </h1>
 
@@ -294,7 +292,7 @@ export default function PlayerProfilePage() {
                 {player.currentTeamId ? (
                   <Link
                     href={`/team/${encodeURIComponent(player.currentTeamId)}`}
-                    className="inline-flex items-center gap-1.5 font-semibold text-emerald-300 hover:underline"
+                    className="inline-flex items-center gap-1.5 font-semibold text-emerald-400 hover:underline"
                   >
                     <Shield className="h-3.5 w-3.5" />
                     {player.teamName || 'Current Club'}
@@ -306,7 +304,7 @@ export default function PlayerProfilePage() {
                 )}
                 {age != null && <span>• Age {age}</span>}
                 {player.marketValueEur && (
-                  <span className="font-mono text-sky-300">
+                  <span className="font-mono tabular-nums text-sky-400">
                     • MV {formatMarketValue(player.marketValueEur)}
                   </span>
                 )}
@@ -316,50 +314,50 @@ export default function PlayerProfilePage() {
 
           {/* Bio Quick Spec Matrix */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-3.5 py-2.5">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3 py-2">
               <p className="flex items-center gap-1 font-mono text-[10px] text-slate-400">
                 <Calendar className="h-3 w-3 text-emerald-400" /> AGE / DOB
               </p>
-              <p className="mt-1 font-mono text-xs font-bold text-white">
+              <p className="mt-1 font-mono text-xs font-bold tabular-nums text-white">
                 {age != null ? `${age} yrs` : '—'}
               </p>
-              <p className="font-mono text-[10px] text-slate-500">
+              <p className="font-mono text-[10px] tabular-nums text-slate-500">
                 {player.dateOfBirth ? player.dateOfBirth.slice(0, 10) : 'N/A'}
               </p>
             </div>
 
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-3.5 py-2.5">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3 py-2">
               <p className="flex items-center gap-1 font-mono text-[10px] text-slate-400">
                 <Footprints className="h-3 w-3 text-sky-400" /> FOOT
               </p>
               <p className="mt-1 font-mono text-xs font-bold text-white">
                 {player.preferredFoot ?? 'RIGHT'}
               </p>
-              <p className="font-mono text-[10px] text-slate-500">
+              <p className="font-mono text-[10px] tabular-nums text-slate-500">
                 Shirt #{player.shirtNumber ?? '–'}
               </p>
             </div>
 
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-3.5 py-2.5">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3 py-2">
               <p className="flex items-center gap-1 font-mono text-[10px] text-slate-400">
                 <Ruler className="h-3 w-3 text-amber-400" /> PHYSICAL
               </p>
-              <p className="mt-1 font-mono text-xs font-bold text-white">
+              <p className="mt-1 font-mono text-xs font-bold tabular-nums text-white">
                 {player.heightCm ? `${player.heightCm} cm` : '181 cm'}
               </p>
-              <p className="font-mono text-[10px] text-slate-500">
+              <p className="font-mono text-[10px] tabular-nums text-slate-500">
                 {player.weightKg ? `${player.weightKg} kg` : '75 kg'}
               </p>
             </div>
 
-            <div className="rounded-xl border border-white/[0.07] bg-[#070B0E]/85 px-3.5 py-2.5">
+            <div className="rounded-md border border-[#21262D] bg-[#0D1117] px-3 py-2">
               <p className="flex items-center gap-1 font-mono text-[10px] text-slate-400">
-                <Award className="h-3 w-3 text-emerald-400" /> FORM RATING
+                <Award className="h-3 w-3 text-emerald-400" /> RATING
               </p>
-              <p className="mt-1 text-base font-bold text-emerald-300">
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-emerald-400">
                 <RollingNumber value={seasonStats.rating} decimals={2} />
               </p>
-              <p className="font-mono text-[10px] text-slate-500">FotMob Index</p>
+              <p className="font-mono text-[10px] text-slate-500">Match Index</p>
             </div>
           </div>
         </div>
@@ -387,10 +385,10 @@ export default function PlayerProfilePage() {
           </div>
         </div>
 
-        <div className="telemetry-panel rounded-xl p-4">
+        <div className="telemetry-panel rounded-lg p-4">
           <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
             <span>ASSISTS</span>
-            <Sparkles className="h-3.5 w-3.5 text-sky-400" />
+            <TrendingUp className="h-3.5 w-3.5 text-sky-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-sky-300">
             <RollingNumber value={seasonStats.assists} />
