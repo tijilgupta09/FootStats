@@ -198,6 +198,13 @@ function initializeSimulation(): void {
  * Each tick progresses the match minute and may generate events.
  */
 function tickSimulation(): void {
+  // Remove matches that finished on the previous tick so FT was emitted once
+  for (const [id, match] of activeMatches) {
+    if (match.status === 'FT') {
+      activeMatches.delete(id);
+    }
+  }
+
   for (const match of activeMatches.values()) {
     // Advance minute
     if (match.status === '1H' || match.status === '2H') {
@@ -236,13 +243,6 @@ function tickSimulation(): void {
     if (match.status === 'HT' && Math.random() < 0.33) {
       match.status = '2H';
       match.minute = 46;
-    }
-  }
-
-  // Remove finished matches and spawn new ones occasionally
-  for (const [id, match] of activeMatches) {
-    if (match.status === 'FT') {
-      activeMatches.delete(id);
     }
   }
 

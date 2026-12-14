@@ -15,9 +15,11 @@ import type { DataProvider, RawMatchData, RawMatchEvent } from './provider.inter
 import { detectDeltas, updateHotCache, updateLiveMatchSet, type MatchDelta } from './state-diff';
 import { publishMessage } from '../infra/kafka';
 import { getRedis } from '../infra/redis';
+import { upsertLiveMatch, type MatchStateDeltaPayload } from './consumers';
 
 const POLL_INTERVAL_MS = 5_000;   // 5 seconds
 const STALE_CLEANUP_MS = 300_000; // 5 minutes — remove stale match hashes
+const persistedMatches = new Set<string>();
 
 /**
  * Create and start the live polling worker.
@@ -122,8 +124,10 @@ async function processPollJob(
     await processDelta(delta);
   }
 
-  // 4. Update the live match set in Redis
-  const liveIds = matches.map((m) => m.providerId);
+  // 4. Update the live match set in Redis (exclude finished matches)
+  const liveIds = matches
+    .filter((m) => !['FT', 'AET', 'AP'].includes(m.status))
+    .map((m) => m.providerId);
   await updateLiveMatchSet(liveIds);
 
   // 5. Update hot cache for ALL live matches (even unchanged ones)
@@ -161,24 +165,49 @@ async function processDelta(delta: MatchDelta): Promise<void> {
     matchProviderId,
   );
 
+  const stateDeltaPayload: MatchStateDeltaPayload = {
+    matchProviderId,
+    providerName: matchData.providerName,
+    isNewMatch,
+    status: matchData.status,
+    minute: matchData.minute,
+    addedTime: matchData.addedTime,
+    homeScore: matchData.homeScore,
+    awayScore: matchData.awayScore,
+    homeHtScore: matchData.homeHtScore,
+    awayHtScore: matchData.awayHtScore,
+    stats: (matchData.stats as unknown as Record<string, unknown>) ?? null,
+    lineups: (matchData.lineups as unknown as Record<string, unknown>) ?? null,
+    competitionProvId: matchData.competitionProvId,
+    competitionName: matchData.competitionName,
+    homeTeamProvId: matchData.homeTeamProvId,
+    homeTeamName: matchData.homeTeamName,
+    awayTeamProvId: matchData.awayTeamProvId,
+    awayTeamName: matchData.awayTeamName,
+    kickoffAt: matchData.kickoffAt,
+    timestamp: new Date().toISOString(),
+  };
+
+  // Ensure new live matches are persisted in PostgreSQL before events/ML triggers fire
+  if (isNewMatch || !persistedMatches.has(matchProviderId)) {
+    try {
+      const internalId = await upsertLiveMatch(stateDeltaPayload);
+      if (internalId) {
+        persistedMatches.add(matchProviderId);
+      }
+    } catch (err) {
+      console.error(`[LivePoller] Failed to upsert live match ${matchProviderId}:`, err);
+    }
+  }
+
+  if (['FT', 'AET', 'AP'].includes(matchData.status)) {
+    persistedMatches.delete(matchProviderId);
+  }
+
   // ─── Kafka: Match State Delta ─────────────────────────────
   await publishMessage(
     KafkaTopics.MATCH_STATE_DELTA,
-    {
-      matchProviderId,
-      providerName: matchData.providerName,
-      isNewMatch,
-      status: matchData.status,
-      minute: matchData.minute,
-      addedTime: matchData.addedTime,
-      homeScore: matchData.homeScore,
-      awayScore: matchData.awayScore,
-      homeHtScore: matchData.homeHtScore,
-      awayHtScore: matchData.awayHtScore,
-      stats: matchData.stats ?? null,
-      lineups: matchData.lineups ?? null,
-      timestamp: new Date().toISOString(),
-    },
+    stateDeltaPayload,
     matchProviderId,
   );
 
