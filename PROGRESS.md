@@ -1,16 +1,15 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 14, 2026 (Phase 5 Complete — full E2E smoke test 57/57 passed, 0 failed, 0 skipped)  
+> **Last Updated:** December 14, 2026 (Phase 6 Complete — API Response Normalizer, Squad/Lineup Matching, Competition Hub, Team Hub, Player Profile `/player/[id]`, News & Search built & verified)  
 > **Previous Update:** December 14, 2026  
 > **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
-> **Turborepo Build Status:** ✅ `api-gateway` compiles cleanly with 0 TypeScript errors (`tsc --noEmit -p apps/api-gateway/tsconfig.json`)
+> **Turborepo Build Status:** ✅ `api-gateway` (`tsc --noEmit -p apps/api-gateway/tsconfig.json`) and `apps/web` (`tsc --noEmit` & `next build`) compile cleanly with 0 TypeScript errors
 
 ---
 
 ## ⚠️ Needs Special Attention / Incomplete Queue
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/poisson.ts`]** Dynamic calibration of league-specific Dixon-Coles parameters from historical match database is pending.
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/inference.consumer.ts`]** Scheduled background worker to recompute `team_season_ratings` from finished match stats is pending.
-- [ ] **[Phase 6 - `apps/web/package.json`]** Scaffold Next.js 15 App Router frontend (`apps/web`) with React 19, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, and Socket.io client.
 
 ---
 
@@ -141,32 +140,45 @@
 ---
 
 ## Phase 6: Next.js Web Frontend & Real-Time UI (`apps/web`)
-- **Status:** Not Started (Ready to Scaffold)
+- **Status:** Complete
 - **File Manifest (Load ONLY these files for Phase 6):**
   - `apps/web/package.json`
   - `apps/web/next.config.ts`
   - `apps/web/tsconfig.json`
-  - `apps/web/src/lib/api.ts`
-  - `apps/web/src/lib/socket.ts`
-  - `apps/web/src/hooks/useSocket.ts`
-  - `apps/web/src/store/useLiveStore.ts`
+  - `apps/web/postcss.config.mjs`
+  - `apps/web/tailwind.config.ts`
+  - `apps/web/src/app/globals.css`
   - `apps/web/src/app/layout.tsx`
   - `apps/web/src/app/page.tsx`
   - `apps/web/src/app/match/[id]/page.tsx`
   - `apps/web/src/app/competition/[id]/page.tsx`
   - `apps/web/src/app/team/[id]/page.tsx`
+  - `apps/web/src/app/player/[id]/page.tsx`
   - `apps/web/src/app/news/page.tsx`
   - `apps/web/src/app/search/page.tsx`
+  - `apps/web/src/components/providers/Providers.tsx`
+  - `apps/web/src/components/layout/BroadcastHeader.tsx`
+  - `apps/web/src/components/ui/RollingNumber.tsx`
+  - `apps/web/src/components/ui/SpotlightMatchCard.tsx`
+  - `apps/web/src/components/ui/TacticalPitchSVG.tsx`
+  - `apps/web/src/components/ui/ProbabilityMomentumChart.tsx`
+  - `apps/web/src/lib/api.ts`
+  - `apps/web/src/lib/demo-telemetry.ts`
+  - `apps/web/src/lib/socket.ts`
+  - `apps/web/src/lib/utils.ts`
+  - `apps/web/src/hooks/useSocket.ts`
+  - `apps/web/src/store/useLiveStore.ts`
 - **Checklist:**
-  - [ ] Scaffold `apps/web` with Next.js 15 App Router, React 19, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, and Socket.io client (`package.json`, `next.config.ts`, `tsconfig.json`).
-  - [ ] Implement typed REST client (`src/lib/api.ts`) consuming `@footstats/shared-types`.
-  - [ ] Implement Socket.io client (`src/lib/socket.ts`) and `useSocket` hook (`src/hooks/useSocket.ts`) subscribing to `room:dashboard`, `room:match:<id>`, and `room:competition:<id>`.
-  - [ ] Implement Zustand live store (`src/store/useLiveStore.ts`) for real-time score updates, flash banners, and probability ticks.
-  - [ ] Build root layout (`src/app/layout.tsx`) and Live Dashboard & Flash Ticker (`src/app/page.tsx`).
-  - [ ] Build Match Center (`src/app/match/[id]/page.tsx`) with timeline, lineups, and Recharts live win probability & momentum charts.
-  - [ ] Build Competition Hub & live standings (`src/app/competition/[id]/page.tsx`).
-  - [ ] Build Team Profile & ELO history (`src/app/team/[id]/page.tsx`).
-  - [ ] Build News Feed (`src/app/news/page.tsx`) and Global Search (`src/app/search/page.tsx`).
+  - [x] Scaffold `apps/web` with Next.js 15 App Router, React 19, Tailwind CSS, Framer Motion, Lucide, Recharts, TanStack Query, Zustand, and Socket.io client (`package.json`, `next.config.ts`, `tsconfig.json`, `postcss.config.mjs`, `tailwind.config.ts`).
+  - [x] Implement typed REST client & backend snake_case/camelCase API response normalizer (`src/lib/api.ts`), formatting utilities (`src/lib/utils.ts`), and offline per-club demo telemetry fallback (`src/lib/demo-telemetry.ts`) consuming `@footstats/shared-types`.
+  - [x] Implement Socket.io client (`src/lib/socket.ts`) and `useSocket` hooks (`src/hooks/useSocket.ts`) subscribing to `room:dashboard`, `room:match:<id>`, and `room:competition:<id>`.
+  - [x] Implement Zustand live store (`src/store/useLiveStore.ts`) for real-time score updates, Goal Flash border/banner triggers, null-safe event normalization, and probability/momentum ticks.
+  - [x] Build night-stadium obsidian theme (`src/app/globals.css`), root layout (`src/app/layout.tsx`), `BroadcastHeader` + persistent Live Broadcast Ticker, interactive primitives (`RollingNumber`, `SpotlightMatchCard`), and Live Broadcast Dashboard (`src/app/page.tsx`).
+  - [x] Build Match Center (`src/app/match/[id]/page.tsx`) with interactive `TacticalPitchSVG`, `ProbabilityMomentumChart`, match telemetry matrix, null-safe real-time event timeline, and squad-reconciled lineups (`reconcileMatchLineupsWithSquads`).
+  - [x] Build Competition Hub & interactive standings (`src/app/competition/[id]/page.tsx`) with clickable club links, `W D L W W` form badges, and league fixtures.
+  - [x] Build Team Hub (`src/app/team/[id]/page.tsx`) with `GK`/`DEF`/`MID`/`FWD` grouped squad roster, recent form, and ELO trend chart.
+  - [x] Build Cricbuzz/FotMob-style Player Profile & Stats Page (`src/app/player/[id]/page.tsx`) with bio, season telemetry cards, per-90 breakdown, and match log.
+  - [x] Build Intel Feed (`src/app/news/page.tsx`) and live Scout Search (`src/app/search/page.tsx`).
 
 ---
 
@@ -193,6 +205,9 @@
 | BUG-002 | Phase 3 | `apps/api-gateway/src/ingestion/consumers.ts`, `apps/api-gateway/src/ingestion/live-poller.worker.ts`, `apps/api-gateway/src/ingestion/mock.provider.ts` | Added `upsertLiveMatch` with advisory-locked `UPDATE` -> `INSERT` fallback for unseen live matches, invoked it on initial delta in `live-poller.worker.ts` before `MATCH_EVENTS`/`ML_INFERENCE_TRIGGER` publishing, added event deduplication in `handleMatchEvent`, and delayed `MockDataProvider` `FT` cleanup by one tick so `FT` transitions persist to PostgreSQL. |
 | BUG-003 | Phase 4 | `apps/api-gateway/src/ml/inference.consumer.ts` | Replaced `WHERE m.id = $1 OR m.provider_ids->>'mock' = $1` with `m.id::text = $1` plus parameterized `$2::text` `providerName` lookup (`m.provider_ids->>$2 = $1` or `jsonb_each_text(m.provider_ids)` fallback when `providerName` is omitted), eliminating SQLSTATE `42883` (`operator does not exist: text = uuid`). |
 | BUG-004 | Phase 4 | `apps/api-gateway/src/ml/poisson.ts` | Replaced absolute `ELO_REF = 1500` / `ELO_SCALE = 400` factors in `calculateExpectedGoals` with symmetric relative Elo adjustment (`eloDiff = home.elo - away.elo`, `ELO_GOAL_SCALE = 1200`), preventing high-Elo matchups from saturating both lambdas at the `5.0` upper clamp. |
+| BUG-005 | Phase 6 | `apps/web/src/lib/api.ts`, `apps/web/src/components/ui/SpotlightMatchCard.tsx`, `apps/web/src/app/match/[id]/page.tsx` | Added comprehensive snake_case/camelCase API response normalizer in `src/lib/api.ts` (unwrapping `matches/:id` joined columns, `predictions/*/ticks`, `competitions/:id/fixtures`, `teams/:id`, `players/:id`, `news`, and `search`), replaced static `38%/28%/34%` & `45%/25%/30%` fallbacks with real ML / dynamic Poisson probabilities, and added null-safe event type normalization (`ev.eventType ?? ev.event_type ?? 'EVENT'`) to fix `TypeError: Cannot read properties of undefined (reading 'replace')`. |
+| BUG-006 | Phase 6 | `apps/web/src/app/match/[id]/page.tsx`, `apps/web/src/lib/api.ts`, `apps/web/src/lib/demo-telemetry.ts`, `apps/web/src/components/ui/TacticalPitchSVG.tsx` | Added `reconcileMatchLineupsWithSquads` and parallel team profile fetching in `MatchCenterPage` plus per-club `DEMO_SQUADS` so `TacticalPitchSVG` and `LINEUPS & XI` display actual players matching home/away `team_id`s with clickable player links. |
+| BUG-007 | Phase 6 | `apps/web/src/app/competition/[id]/page.tsx`, `apps/web/src/app/team/[id]/page.tsx`, `apps/web/src/app/player/[id]/page.tsx`, `apps/web/src/app/news/page.tsx`, `apps/web/src/app/search/page.tsx` | Implemented all missing Phase 6 routes (Competition Hub, Team Hub, Cricbuzz/FotMob-style Player Profile, News Intel Feed, and Scout Search) to eliminate 404s. |
 
 ---
 
