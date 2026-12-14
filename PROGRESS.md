@@ -1,6 +1,6 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 14, 2026 (Added Phase 6 Next.js frontend plan & manifest; all logged bugs resolved)  
+> **Last Updated:** December 14, 2026 (Phase 5 Complete — full E2E smoke test 57/57 passed, 0 failed, 0 skipped)  
 > **Previous Update:** December 14, 2026  
 > **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
 > **Turborepo Build Status:** ✅ `api-gateway` compiles cleanly with 0 TypeScript errors (`tsc --noEmit -p apps/api-gateway/tsconfig.json`)
@@ -10,7 +10,6 @@
 ## ⚠️ Needs Special Attention / Incomplete Queue
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/poisson.ts`]** Dynamic calibration of league-specific Dixon-Coles parameters from historical match database is pending.
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/inference.consumer.ts`]** Scheduled background worker to recompute `team_season_ratings` from finished match stats is pending.
-- [ ] **[Phase 5 - `scripts/smoke-test.ts`]** Re-run full smoke test (Sections 5 & 7) to confirm 0 failures/skips after resolving Phase 3/4 `BUG-001`–`BUG-004`.
 - [ ] **[Phase 6 - `apps/web/package.json`]** Scaffold Next.js 15 App Router frontend (`apps/web`) with React 19, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, and Socket.io client.
 
 ---
@@ -121,7 +120,7 @@
 ---
 
 ## Phase 5: REST API Gateway & Verification
-- **Status:** Verified (Phase 5 REST/WS/Infra Passing; Ready for Full ML E2E Re-run after BUG-001..BUG-004 Fixes)
+- **Status:** Complete
 - **File Manifest (Load ONLY these files for Phase 5):**
   - `apps/api-gateway/src/server.ts`
   - `apps/api-gateway/src/routes/competitions.ts`
