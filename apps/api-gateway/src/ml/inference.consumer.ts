@@ -30,6 +30,7 @@ import { calculateMomentum, type MomentumEvent, type MatchStats as MomentumMatch
 
 interface InferenceTrigger {
   matchProviderId: string;
+  providerName?: string;
   minute: number;
   homeScore: number;
   awayScore: number;
@@ -101,7 +102,7 @@ async function handleInferenceTrigger(payload: EachMessagePayload): Promise<void
     return;
   }
 
-  const { matchProviderId, minute, homeScore, awayScore, triggerReason } = trigger;
+  const { matchProviderId, providerName, minute, homeScore, awayScore, triggerReason } = trigger;
 
   try {
     // ── 1. Load match from DB ──────────────────────────────
@@ -116,9 +117,18 @@ async function handleInferenceTrigger(payload: EachMessagePayload): Promise<void
       FROM matches m
       JOIN teams ht  ON ht.id  = m.home_team_id
       JOIN teams at2 ON at2.id = m.away_team_id
-      WHERE m.id = $1
-         OR m.provider_ids->>'mock' = $1
-    `, [matchProviderId]);
+      WHERE m.id::text = $1
+         OR ($2::text IS NOT NULL AND m.provider_ids->>$2 = $1)
+         OR (
+           $2::text IS NULL
+           AND jsonb_typeof(m.provider_ids) = 'object'
+           AND EXISTS (
+             SELECT 1
+             FROM jsonb_each_text(m.provider_ids) AS kv
+             WHERE kv.value = $1
+           )
+         )
+    `, [String(matchProviderId), providerName || null]);
 
     if (!match) {
       console.warn(`[ML] Match not found for trigger: ${matchProviderId}`);

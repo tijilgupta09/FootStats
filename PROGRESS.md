@@ -1,11 +1,9 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 14, 2026 (Resolved Phase 3 `BUG-001` & `BUG-002`; Phase 4 `BUG-003`–`BUG-004` remain open)  
-> **Previous Update:** November 19, 2026  
+> **Last Updated:** December 14, 2026 (Resolved Phase 4 `BUG-003` & `BUG-004`; all logged bugs resolved)  
+> **Previous Update:** December 14, 2026  
 > **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
-> **Turborepo Build Status:** ✅ 3/3 packages compile cleanly with 0 TypeScript 
-e++
-rrors (`api-gateway`, `db`, `shared-types`)
+> **Turborepo Build Status:** ✅ `api-gateway` compiles cleanly with 0 TypeScript errors (`tsc --noEmit -p apps/api-gateway/tsconfig.json`)
 
 ---
 
@@ -19,8 +17,7 @@ rrors (`api-gateway`, `db`, `shared-types`)
 ## 🐛 Active Bugs & Known Issues
 | Bug ID | Phase | File(s) | Severity | Description & Root Cause | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| BUG-003 | Phase 4 | `apps/api-gateway/src/ml/inference.consumer.ts` | High | `[ML] Error processing inference trigger` fails with `operator does not exist: text = uuid` (SQLSTATE `42883`, pos `418`) at `inference.consumer.ts:108`, blocking `match_probability_ticks`, `match_momentum_ticks`, and `matches.predictions` updates. | Open |
-| BUG-004 | Phase 4 | `apps/api-gateway/src/ml/poisson.ts` | Medium | `runPoissonModel` with realistic inputs (`elo: 1920/1810, attack: 1.8/1.4, defence: 1.2/1.5, leagueAvgGoals: 2.80`) clamps both `lambdaHome` and `lambdaAway` to `5`, producing symmetric `HW=0.4272, AW=0.4272` and failing 3 unit checks in `scripts/smoke-test.ts` Section 5. | Open |
+| — | — | — | — | _None — all logged bugs resolved._ | — |
 
 ---
 
@@ -123,7 +120,7 @@ rrors (`api-gateway`, `db`, `shared-types`)
 ---
 
 ## Phase 5: REST API Gateway & Verification
-- **Status:** Verified (Phase 5 REST/WS/Infra Passing; Full ML E2E Blocked by Phase 3/4 BUG-001..BUG-004)
+- **Status:** Verified (Phase 5 REST/WS/Infra Passing; Ready for Full ML E2E Re-run after BUG-001..BUG-004 Fixes)
 - **File Manifest (Load ONLY these files for Phase 5):**
   - `apps/api-gateway/src/server.ts`
   - `apps/api-gateway/src/routes/competitions.ts`
@@ -164,6 +161,8 @@ rrors (`api-gateway`, `db`, `shared-types`)
 | RES-016 | Phase 5 | `scripts/smoke-test.ts` | Resolved monorepo dependencies via `createRequire`, updated seeded team threshold to `38`, added native Socket.io v4 WebSocket fallback, fixed Kafka roundtrip offset race (`fromBeginning: true`), fixed competition-grouped `matchId` extraction with DB fallback, and added checks for `/predictions/probability-ticks/:id` and `/predictions/momentum/:id`. |
 | BUG-001 | Phase 3 | `apps/api-gateway/src/ingestion/consumers.ts` | Added `resolveTeamId`, `resolveCompetitionId`, and `resolveSeasonId` (via UUID check, `entity_aliases`, and `teams`/`competitions` fallback on `code`, `metadata->'provider_ids'`, `name`, `short_name`) in `handleStandingsUpdate` so team/competition codes resolve to valid UUIDs before upserting `standings`. |
 | BUG-002 | Phase 3 | `apps/api-gateway/src/ingestion/consumers.ts`, `apps/api-gateway/src/ingestion/live-poller.worker.ts`, `apps/api-gateway/src/ingestion/mock.provider.ts` | Added `upsertLiveMatch` with advisory-locked `UPDATE` -> `INSERT` fallback for unseen live matches, invoked it on initial delta in `live-poller.worker.ts` before `MATCH_EVENTS`/`ML_INFERENCE_TRIGGER` publishing, added event deduplication in `handleMatchEvent`, and delayed `MockDataProvider` `FT` cleanup by one tick so `FT` transitions persist to PostgreSQL. |
+| BUG-003 | Phase 4 | `apps/api-gateway/src/ml/inference.consumer.ts` | Replaced `WHERE m.id = $1 OR m.provider_ids->>'mock' = $1` with `m.id::text = $1` plus parameterized `$2::text` `providerName` lookup (`m.provider_ids->>$2 = $1` or `jsonb_each_text(m.provider_ids)` fallback when `providerName` is omitted), eliminating SQLSTATE `42883` (`operator does not exist: text = uuid`). |
+| BUG-004 | Phase 4 | `apps/api-gateway/src/ml/poisson.ts` | Replaced absolute `ELO_REF = 1500` / `ELO_SCALE = 400` factors in `calculateExpectedGoals` with symmetric relative Elo adjustment (`eloDiff = home.elo - away.elo`, `ELO_GOAL_SCALE = 1200`), preventing high-Elo matchups from saturating both lambdas at the `5.0` upper clamp. |
 
 ---
 

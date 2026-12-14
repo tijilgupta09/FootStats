@@ -23,11 +23,8 @@ const RHO = -0.13;
 /** Home advantage multiplier applied to raw attack ratings. */
 const HOME_ADVANTAGE = 1.15;
 
-/** Elo reference rating (average team). */
-const ELO_REF = 1500;
-
-/** Elo scale factor — governs how much Elo differences shift λ. */
-const ELO_SCALE = 400;
+/** Relative Elo scale factor — governs how much (home.elo - away.elo) shifts λ. */
+const ELO_GOAL_SCALE = 1200;
 
 // ─── Types ───────────────────────────────────────────────────
 
@@ -106,8 +103,8 @@ function dixonColesTau(h: number, a: number, lh: number, la: number): number {
  * and historical attack/defence ratings.
  *
  * Formula:
- *   λ_home = attackHome × (1/defenceAway) × leagueAvg/2 × homeAdvantage × eloFactor
- *   λ_away = attackAway × (1/defenceHome) × leagueAvg/2
+ *   λ_home = attackHome × (1/defenceAway) × leagueAvg/2 × homeAdvantage × homeEloFactor
+ *   λ_away = attackAway × (1/defenceHome) × leagueAvg/2 × awayEloFactor
  */
 export function calculateExpectedGoals(
   home: TeamRatings,
@@ -118,9 +115,11 @@ export function calculateExpectedGoals(
 ): { lambdaHome: number; lambdaAway: number } {
   const halfAvg = leagueAvgGoals / 2;
 
-  // Elo-based strength factor: ratio vs reference
-  const homeEloFactor = Math.pow(10, (home.elo - ELO_REF) / ELO_SCALE);
-  const awayEloFactor = Math.pow(10, (away.elo - ELO_REF) / ELO_SCALE);
+  // Relative Elo strength adjustment (symmetric around 1.0 so two high-Elo
+  // teams playing each other do not both inflate into the λ upper clamp).
+  const eloDiff = home.elo - away.elo;
+  const homeEloFactor = Math.pow(10, eloDiff / ELO_GOAL_SCALE);
+  const awayEloFactor = Math.pow(10, -eloDiff / ELO_GOAL_SCALE);
 
   // Base expected goals
   let lambdaHome =
