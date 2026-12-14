@@ -35,6 +35,9 @@ Maintain and enforce the following phase-to-file mapping in `PROGRESS.md`. If a 
 * **Phase 5: REST API Gateway & Verification**
   * *Scope:* Fastify/Express server setup, REST endpoints (matches, competitions, teams, predictions, news), end-to-end smoke testing.
   * *Manifest:* `apps/api-gateway/src/server.ts`, `apps/api-gateway/src/routes/*`, `scripts/smoke-test.ts`
+* **Phase 6: Next.js Web Frontend & Real-Time UI (`apps/web`)**
+  * *Scope:* Next.js 15 App Router, React 19, Tailwind CSS, shadcn/ui, TanStack Query, Zustand real-time store, Socket.io client & room hooks, live dashboard, match center, competition hub, team profile, news, and search views.
+  * *Manifest:* `apps/web/package.json`, `apps/web/next.config.ts`, `apps/web/tsconfig.json`, `apps/web/src/lib/api.ts`, `apps/web/src/lib/socket.ts`, `apps/web/src/hooks/useSocket.ts`, `apps/web/src/store/useLiveStore.ts`, `apps/web/src/app/layout.tsx`, `apps/web/src/app/page.tsx`, `apps/web/src/app/match/[id]/page.tsx`, `apps/web/src/app/competition/[id]/page.tsx`, `apps/web/src/app/team/[id]/page.tsx`, `apps/web/src/app/news/page.tsx`, `apps/web/src/app/search/page.tsx`
 
 ---
 

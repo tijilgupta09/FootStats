@@ -1,6 +1,6 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 14, 2026 (Resolved Phase 4 `BUG-003` & `BUG-004`; all logged bugs resolved)  
+> **Last Updated:** December 14, 2026 (Added Phase 6 Next.js frontend plan & manifest; all logged bugs resolved)  
 > **Previous Update:** December 14, 2026  
 > **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
 > **Turborepo Build Status:** ✅ `api-gateway` compiles cleanly with 0 TypeScript errors (`tsc --noEmit -p apps/api-gateway/tsconfig.json`)
@@ -11,6 +11,7 @@
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/poisson.ts`]** Dynamic calibration of league-specific Dixon-Coles parameters from historical match database is pending.
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/inference.consumer.ts`]** Scheduled background worker to recompute `team_season_ratings` from finished match stats is pending.
 - [ ] **[Phase 5 - `scripts/smoke-test.ts`]** Re-run full smoke test (Sections 5 & 7) to confirm 0 failures/skips after resolving Phase 3/4 `BUG-001`–`BUG-004`.
+- [ ] **[Phase 6 - `apps/web/package.json`]** Scaffold Next.js 15 App Router frontend (`apps/web`) with React 19, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, and Socket.io client.
 
 ---
 
@@ -140,6 +141,36 @@
 
 ---
 
+## Phase 6: Next.js Web Frontend & Real-Time UI (`apps/web`)
+- **Status:** Not Started (Ready to Scaffold)
+- **File Manifest (Load ONLY these files for Phase 6):**
+  - `apps/web/package.json`
+  - `apps/web/next.config.ts`
+  - `apps/web/tsconfig.json`
+  - `apps/web/src/lib/api.ts`
+  - `apps/web/src/lib/socket.ts`
+  - `apps/web/src/hooks/useSocket.ts`
+  - `apps/web/src/store/useLiveStore.ts`
+  - `apps/web/src/app/layout.tsx`
+  - `apps/web/src/app/page.tsx`
+  - `apps/web/src/app/match/[id]/page.tsx`
+  - `apps/web/src/app/competition/[id]/page.tsx`
+  - `apps/web/src/app/team/[id]/page.tsx`
+  - `apps/web/src/app/news/page.tsx`
+  - `apps/web/src/app/search/page.tsx`
+- **Checklist:**
+  - [ ] Scaffold `apps/web` with Next.js 15 App Router, React 19, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, and Socket.io client (`package.json`, `next.config.ts`, `tsconfig.json`).
+  - [ ] Implement typed REST client (`src/lib/api.ts`) consuming `@footstats/shared-types`.
+  - [ ] Implement Socket.io client (`src/lib/socket.ts`) and `useSocket` hook (`src/hooks/useSocket.ts`) subscribing to `room:dashboard`, `room:match:<id>`, and `room:competition:<id>`.
+  - [ ] Implement Zustand live store (`src/store/useLiveStore.ts`) for real-time score updates, flash banners, and probability ticks.
+  - [ ] Build root layout (`src/app/layout.tsx`) and Live Dashboard & Flash Ticker (`src/app/page.tsx`).
+  - [ ] Build Match Center (`src/app/match/[id]/page.tsx`) with timeline, lineups, and Recharts live win probability & momentum charts.
+  - [ ] Build Competition Hub & live standings (`src/app/competition/[id]/page.tsx`).
+  - [ ] Build Team Profile & ELO history (`src/app/team/[id]/page.tsx`).
+  - [ ] Build News Feed (`src/app/news/page.tsx`) and Global Search (`src/app/search/page.tsx`).
+
+---
+
 ## ✅ Resolved Bugs
 | Bug ID | Phase | File(s) | Resolution |
 | :--- | :--- | :--- | :--- |
@@ -206,7 +237,17 @@
                  │
                  ▼
      Socket.io Real-Time Gateway & Fastify REST API
-     (Emits to Web Dashboard, Match Center & Standings Hub)
+     (Rooms: room:dashboard, room:match:<id>, room:competition:<id>)
+                 │                                                      ▲
+                 │ WebSocket Events (scores, flash banners, ticks)      │ REST API (/api/v1/*)
+                 ▼                                                      │
+┌────────────────────────────────────────────────────────────────────────┴──────┐
+│                   apps/web (Next.js 15 / React 19 Frontend)                   │
+│  - TanStack Query + Typed REST Client (src/lib/api.ts)                        │
+│  - Socket.io Client & useSocket Hook + Zustand useLiveStore                   │
+│  - Views: Dashboard (/), Match Center (/match/[id]), Competition Hub,         │
+│           Team Profile (/team/[id]), News (/news), Search (/search)           │
+└───────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Future Milestones (Post-Backend Verification)
