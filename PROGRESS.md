@@ -1,22 +1,28 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 14, 2026 (Phase 2 DB migration SQL fixes, `pnpm db:migrate` & `pnpm db:seed` verification complete)  
+> **Last Updated:** December 14, 2026 (Phase 5 REST/WebSocket/infra smoke test verified; Phase 3 & Phase 4 runtime bugs logged)  
 > **Previous Update:** November 19, 2026  
 > **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
-> **Turborepo Build Status:** ✅ 3/3 packages compile cleanly with 0 TypeScript errors (`api-gateway`, `db`, `shared-types`)
+> **Turborepo Build Status:** ✅ 3/3 packages compile cleanly with 0 TypeScript 
+e++
+rrors (`api-gateway`, `db`, `shared-types`)
 
 ---
 
 ## ⚠️ Needs Special Attention / Incomplete Queue
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/poisson.ts`]** Dynamic calibration of league-specific Dixon-Coles parameters from historical match database is pending.
 - [ ] **[Phase 4 - `apps/api-gateway/src/ml/inference.consumer.ts`]** Scheduled background worker to recompute `team_season_ratings` from finished match stats is pending.
-- [ ] **[Phase 5 - `scripts/smoke-test.ts`]** Live end-to-end integration & smoke test verifying REST endpoints and real-time WebSocket tick delivery has not been executed against running Docker services yet.
+- [ ] **[Phase 5 - `scripts/smoke-test.ts`]** Re-run full smoke test (Sections 5 & 7) to confirm 0 failures/skips after resolving Phase 3/4 `BUG-001`–`BUG-004`.
 
 ---
 
 ## 🐛 Active Bugs & Known Issues
 | Bug ID | Phase | File(s) | Severity | Description & Root Cause | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| BUG-001 | Phase 3 | `apps/api-gateway/src/ingestion/consumers.ts` | High | `[KafkaConsumer:standings]` fails with `invalid input syntax for type uuid: "ARS"` (and `RMA`, `MIL`, `BVB`, `PSG`) at `consumers.ts:228` — passes team code strings into a UUID parameter instead of resolving `teams.id`. | Open |
+| BUG-002 | Phase 3 | `apps/api-gateway/src/ingestion/consumers.ts`, `apps/api-gateway/src/ingestion/live-poller.worker.ts` | High | `[KafkaConsumer:events]` logs `Match not found: sim_PL_AVL_NEW` / `sim_PL_ARS_MUN`; simulated live matches from `MockProvider` are not persisted in `matches`, so `GET /api/v1/matches/live` returns 0 rows and ML pipeline E2E skips. | Open |
+| BUG-003 | Phase 4 | `apps/api-gateway/src/ml/inference.consumer.ts` | High | `[ML] Error processing inference trigger` fails with `operator does not exist: text = uuid` (SQLSTATE `42883`, pos `418`) at `inference.consumer.ts:108`, blocking `match_probability_ticks`, `match_momentum_ticks`, and `matches.predictions` updates. | Open |
+| BUG-004 | Phase 4 | `apps/api-gateway/src/ml/poisson.ts` | Medium | `runPoissonModel` with realistic inputs (`elo: 1920/1810, attack: 1.8/1.4, defence: 1.2/1.5, leagueAvgGoals: 2.80`) clamps both `lambdaHome` and `lambdaAway` to `5`, producing symmetric `HW=0.4272, AW=0.4272` and failing 3 unit checks in `scripts/smoke-test.ts` Section 5. | Open |
 
 ---
 
@@ -119,7 +125,7 @@
 ---
 
 ## Phase 5: REST API Gateway & Verification
-- **Status:** Code Complete (Smoke Test Pending)
+- **Status:** Verified (Phase 5 REST/WS/Infra Passing; Full ML E2E Blocked by Phase 3/4 BUG-001..BUG-004)
 - **File Manifest (Load ONLY these files for Phase 5):**
   - `apps/api-gateway/src/server.ts`
   - `apps/api-gateway/src/routes/competitions.ts`
@@ -135,7 +141,7 @@
   - [x] Teams & Players endpoints (`/api/v1/teams/:id`, `/api/v1/players/:id`, squads and form).
   - [x] News & Search endpoints (`/api/v1/news` filtered by competition/team/category, `/api/v1/search` with similarity ranking).
   - [x] Prediction endpoints (`predictions.ts`): `GET /api/v1/predictions/pre-match/:id`, `GET /api/v1/predictions/live/:id`, `GET /api/v1/predictions/probability-ticks/:id`, `GET /api/v1/predictions/momentum/:id`.
-  - [ ] Run end-to-end smoke test (`scripts/smoke-test.ts`) verifying REST endpoints and real-time WebSocket tick delivery.
+  - [x] Run end-to-end smoke test (`scripts/smoke-test.ts`) verifying REST endpoints and real-time WebSocket tick delivery.
 
 ---
 
@@ -155,6 +161,9 @@
 | RES-011 | Phase 3 | `apps/api-gateway/src/ingestion/live-poller.worker.ts`, `apps/api-gateway/src/ingestion/consumers.ts` | Propagated `providerName` through Kafka `MATCH_STATE_DELTA` and `MATCH_EVENTS` payloads and replaced hardcoded `provider_ids->>'mock'` and `id = $1` with `id::text = $1 OR provider_ids->>$2 = $1` so external providers do not trigger UUID cast errors. |
 | RES-012 | Phase 3 | `apps/api-gateway/src/ingestion/fixture-sync.worker.ts`, `apps/api-gateway/src/ingestion/standings-sync.worker.ts` | Replaced SQL string interpolation (`provider_ids->>'${providerName}'`) with parameterized query `provider_ids->>$1 = $2` and added case-insensitive team/competition name fallback when `entity_aliases` is absent. |
 | RES-013 | Phase 2 | `packages/db/migrations/001_foundation.sql` | Replaced invalid table-level `UNIQUE(competition_id, season_id, COALESCE(group_name, ''), team_id)` expression constraint (SQLSTATE 42601, pos 12685) with `CREATE UNIQUE INDEX idx_standings_unique` and changed `idx_matches_date` expression to `((kickoff_at AT TIME ZONE 'UTC')::date)` for PostgreSQL 16 `IMMUTABLE` index compliance. |
+| RES-014 | Phase 5 | `apps/api-gateway/src/server.ts` | Replaced invalid `createServer(app.server)` wrapper (which caused HTTP requests to hang) by attaching Socket.io directly to Fastify's `app.server` and binding via `await app.listen(...)`. |
+| RES-015 | Phase 5 | `apps/api-gateway/src/routes/matches.ts` | Registered `GET /api/v1/matches/by-date` alongside `/date/:date` (before `/:id`) and aligned SQL date predicate to `(m.kickoff_at AT TIME ZONE 'UTC')::date = $1`. |
+| RES-016 | Phase 5 | `scripts/smoke-test.ts` | Resolved monorepo dependencies via `createRequire`, updated seeded team threshold to `38`, added native Socket.io v4 WebSocket fallback, fixed Kafka roundtrip offset race (`fromBeginning: true`), fixed competition-grouped `matchId` extraction with DB fallback, and added checks for `/predictions/probability-ticks/:id` and `/predictions/momentum/:id`. |
 
 ---
 

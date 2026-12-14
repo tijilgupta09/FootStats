@@ -4,7 +4,6 @@
 
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import { createServer } from 'http';
 import { config } from './config';
 import { closeRedis } from './infra/redis';
 import { closeKafka } from './infra/kafka';
@@ -55,36 +54,30 @@ async function main(): Promise<void> {
   await app.register(predictionRoutes);
 
   // ─── HTTP Server + Socket.io ──────────────────────────────
-  // Fastify needs to share the raw HTTP server with Socket.io
+  // Attach Socket.io directly to Fastify's underlying http.Server
   await app.ready();
-
-  const httpServer = createServer(app.server);
-  initSocketGateway(httpServer, config.cors.origin);
+  initSocketGateway(app.server, config.cors.origin);
 
   // ─── Start Listening ──────────────────────────────────────
-  httpServer.listen(config.server.port, config.server.host, () => {
-    console.log('');
-    console.log('  ⚽ FootStats API Gateway');
-    console.log(`  ├─ REST API:    http://${config.server.host}:${config.server.port}`);
-    console.log(`  ├─ Socket.io:   ws://${config.server.host}:${config.server.port}`);
-    console.log(`  ├─ Health:      http://${config.server.host}:${config.server.port}/health`);
-    console.log(`  └─ Environment: ${process.env['NODE_ENV'] ?? 'development'}`);
-    console.log('');
+  await app.listen({ port: config.server.port, host: config.server.host });
 
-    // Start the ingestion pipeline after server is ready
-    startIngestionPipeline().catch((err) => {
-      console.error('[Server] Ingestion pipeline failed to start:', err);
-      // Don't crash — the REST API still works without live data
-    });
+  console.log('');
+  console.log('  ⚽ FootStats API Gateway');
+  console.log(`  ├─ REST API:    http://${config.server.host}:${config.server.port}`);
+  console.log(`  ├─ Socket.io:   ws://${config.server.host}:${config.server.port}`);
+  console.log(`  ├─ Health:      http://${config.server.host}:${config.server.port}/health`);
+  console.log(`  └─ Environment: ${process.env['NODE_ENV'] ?? 'development'}`);
+  console.log('');
+
+  // Start the ingestion pipeline after server is ready
+  startIngestionPipeline().catch((err) => {
+    console.error('[Server] Ingestion pipeline failed to start:', err);
+    // Don't crash — the REST API still works without live data
   });
 
   // ─── Graceful Shutdown ────────────────────────────────────
   const shutdown = async (signal: string) => {
     console.log(`\n[Server] Received ${signal}, shutting down gracefully...`);
-
-    httpServer.close(() => {
-      console.log('[Server] HTTP server closed');
-    });
 
     await Promise.allSettled([
       app.close(),

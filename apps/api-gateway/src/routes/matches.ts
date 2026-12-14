@@ -12,6 +12,10 @@ interface DateParams {
   date: string;
 }
 
+interface DateQuerystring {
+  date?: string;
+}
+
 interface IdParams {
   id: string;
 }
@@ -56,58 +60,67 @@ export async function matchRoutes(app: FastifyInstance): Promise<void> {
     return reply.send(response);
   });
 
+  async function handleMatchesByDate(date: string, reply: FastifyReply) {
+    // Validate date format
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_DATE', message: 'Date must be YYYY-MM-DD format' },
+      });
+    }
+
+    const redis = getRedis();
+    const cacheKey = RedisKeys.dashboardCache(date);
+    const cached = await redis.get(cacheKey);
+    if (cached) {
+      reply.header('X-Cache', 'HIT');
+      return reply.send(JSON.parse(cached));
+    }
+
+    const matches = await query(`
+      SELECT
+        m.id, m.competition_id, m.status, m.minute, m.added_time,
+        m.home_score, m.away_score, m.home_ht_score, m.away_ht_score,
+        m.home_pen_score, m.away_pen_score, m.kickoff_at,
+        m.predictions,
+        c.id AS comp_id, c.name AS comp_name, c.short_name AS comp_short_name,
+        c.logo_url AS comp_logo, c.tier AS comp_tier, c.display_order AS comp_order,
+        c.country_id AS comp_country_id,
+        ht.id AS home_id, ht.name AS home_name, ht.short_name AS home_short,
+        ht.logo_url AS home_logo,
+        at2.id AS away_id, at2.name AS away_name, at2.short_name AS away_short,
+        at2.logo_url AS away_logo
+      FROM matches m
+      JOIN competitions c ON c.id = m.competition_id
+      JOIN teams ht ON ht.id = m.home_team_id
+      JOIN teams at2 ON at2.id = m.away_team_id
+      WHERE (m.kickoff_at AT TIME ZONE 'UTC')::date = $1
+      ORDER BY c.tier, c.display_order, m.kickoff_at
+    `, [date]);
+
+    const response = formatCompetitionGroups(matches);
+
+    // Cache longer for past dates
+    const today = new Date().toISOString().split('T')[0];
+    const ttl = date < (today ?? '') ? 3600 : 60;
+    await redis.set(cacheKey, JSON.stringify(response), 'EX', ttl);
+
+    reply.header('X-Cache', 'MISS');
+    return reply.send(response);
+  }
+
   // ─── GET /api/v1/matches/date/:date ───────────────────────
   app.get<{ Params: DateParams }>(
     '/api/v1/matches/date/:date',
+    async (req, reply) => handleMatchesByDate(req.params.date, reply),
+  );
+
+  // ─── GET /api/v1/matches/by-date ──────────────────────────
+  app.get<{ Querystring: DateQuerystring }>(
+    '/api/v1/matches/by-date',
     async (req, reply) => {
-      const { date } = req.params;
-
-      // Validate date format
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        return reply.status(400).send({
-          success: false,
-          error: { code: 'INVALID_DATE', message: 'Date must be YYYY-MM-DD format' },
-        });
-      }
-
-      const redis = getRedis();
-      const cacheKey = RedisKeys.dashboardCache(date);
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        reply.header('X-Cache', 'HIT');
-        return reply.send(JSON.parse(cached));
-      }
-
-      const matches = await query(`
-        SELECT
-          m.id, m.competition_id, m.status, m.minute, m.added_time,
-          m.home_score, m.away_score, m.home_ht_score, m.away_ht_score,
-          m.home_pen_score, m.away_pen_score, m.kickoff_at,
-          m.predictions,
-          c.id AS comp_id, c.name AS comp_name, c.short_name AS comp_short_name,
-          c.logo_url AS comp_logo, c.tier AS comp_tier, c.display_order AS comp_order,
-          c.country_id AS comp_country_id,
-          ht.id AS home_id, ht.name AS home_name, ht.short_name AS home_short,
-          ht.logo_url AS home_logo,
-          at2.id AS away_id, at2.name AS away_name, at2.short_name AS away_short,
-          at2.logo_url AS away_logo
-        FROM matches m
-        JOIN competitions c ON c.id = m.competition_id
-        JOIN teams ht ON ht.id = m.home_team_id
-        JOIN teams at2 ON at2.id = m.away_team_id
-        WHERE (m.kickoff_at::date) = $1
-        ORDER BY c.tier, c.display_order, m.kickoff_at
-      `, [date]);
-
-      const response = formatCompetitionGroups(matches);
-
-      // Cache longer for past dates
-      const today = new Date().toISOString().split('T')[0];
-      const ttl = date < (today ?? '') ? 3600 : 60;
-      await redis.set(cacheKey, JSON.stringify(response), 'EX', ttl);
-
-      reply.header('X-Cache', 'MISS');
-      return reply.send(response);
+      const date = req.query.date ?? new Date().toISOString().split('T')[0] ?? '';
+      return handleMatchesByDate(date, reply);
     },
   );
 
