@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Flame,
+  Globe,
   Search,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -25,6 +26,14 @@ import {
 
 type StatusFilter = 'ALL' | 'LIVE' | 'FT' | 'SCHEDULED';
 type DateTabOffset = -1 | 0 | 1;
+type LeagueFilterId =
+  | 'ALL'
+  | 'EPL'
+  | 'UCL'
+  | 'LALIGA'
+  | 'SERIEA'
+  | 'BUNDESLIGA'
+  | 'INTERNATIONAL';
 
 const DATE_TABS: Array<{ offset: DateTabOffset; label: string }> = [
   { offset: -1, label: 'Yesterday' },
@@ -32,9 +41,104 @@ const DATE_TABS: Array<{ offset: DateTabOffset; label: string }> = [
   { offset: 1, label: 'Tomorrow' },
 ];
 
+const LEAGUE_PILLS: Array<{ id: LeagueFilterId; label: string }> = [
+  { id: 'ALL', label: 'All Leagues' },
+  { id: 'EPL', label: 'Premier League' },
+  { id: 'UCL', label: 'Champions League' },
+  { id: 'LALIGA', label: 'La Liga' },
+  { id: 'SERIEA', label: 'Serie A' },
+  { id: 'BUNDESLIGA', label: 'Bundesliga' },
+  { id: 'INTERNATIONAL', label: 'International' },
+];
+
+function mergeCompetitionGroups(
+  primary: CompetitionMatchGroup[],
+  secondary: CompetitionMatchGroup[],
+): CompetitionMatchGroup[] {
+  const byComp = new Map<string, CompetitionMatchGroup>();
+  const seenMatchIds = new Set<string>();
+
+  for (const group of primary) {
+    const uniqueMatches: MatchSummary[] = [];
+    for (const m of group.matches) {
+      if (!seenMatchIds.has(m.id)) {
+        seenMatchIds.add(m.id);
+        uniqueMatches.push(m);
+      }
+    }
+    if (uniqueMatches.length > 0) {
+      byComp.set(group.competition.id, { ...group, matches: uniqueMatches });
+    }
+  }
+
+  for (const group of secondary) {
+    const existing = byComp.get(group.competition.id);
+    const additions = group.matches.filter((m) => {
+      if (seenMatchIds.has(m.id)) return false;
+      seenMatchIds.add(m.id);
+      return true;
+    });
+    if (additions.length === 0) continue;
+    if (existing) {
+      existing.matches = [...existing.matches, ...additions];
+    } else {
+      byComp.set(group.competition.id, { ...group, matches: additions });
+    }
+  }
+
+  return Array.from(byComp.values());
+}
+
+function matchesLeagueFilter(
+  competition: CompetitionMatchGroup['competition'],
+  filterId: LeagueFilterId,
+): boolean {
+  if (filterId === 'ALL') return true;
+
+  const id = (competition.id || '').toLowerCase();
+  const code = (competition.code || '').toUpperCase();
+  const name = `${competition.name || ''} ${competition.shortName || ''}`.toLowerCase();
+  const tier = ((competition as { tier?: string }).tier || '').toUpperCase();
+
+  switch (filterId) {
+    case 'EPL':
+      return id.includes('epl') || code === 'EPL' || code === 'PL' || name.includes('premier league');
+    case 'UCL':
+      return id.includes('ucl') || code === 'UCL' || name.includes('champions league');
+    case 'LALIGA':
+      return (
+        id.includes('laliga') ||
+        code === 'LL' ||
+        code === 'PD' ||
+        name.includes('la liga') ||
+        name.includes('laliga')
+      );
+    case 'SERIEA':
+      return id.includes('seriea') || code === 'SA' || name.includes('serie a');
+    case 'BUNDESLIGA':
+      return (
+        id.includes('bundesliga') ||
+        code === 'BL' ||
+        code === 'BL1' ||
+        name.includes('bundesliga')
+      );
+    case 'INTERNATIONAL':
+      return (
+        tier === 'INTERNATIONAL' ||
+        tier === 'CONTINENTAL' ||
+        ['INT', 'WC', 'EURO', 'UNL', 'UCL', 'UEL', 'UECL', 'COPA', 'AFCON'].includes(code) ||
+        /(international|world cup|euro|nations league|copa|afcon|champions league|europa|conference|uefa|fifa|friendly|qualif)/.test(
+          name,
+        )
+      );
+    default:
+      return true;
+  }
+}
+
 export default function MatchdayScoreboardPage() {
   const [dateOffset, setDateOffset] = useState<DateTabOffset>(0);
-  const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>('ALL');
+  const [selectedLeague, setSelectedLeague] = useState<LeagueFilterId>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [collapsedCompetitions, setCollapsedCompetitions] = useState<Record<string, boolean>>({});
@@ -55,10 +159,24 @@ export default function MatchdayScoreboardPage() {
     queryKey: ['matches', 'scoreboard', dateOffset, dateKey],
     queryFn: async () => {
       try {
-        const res =
-          dateOffset === 0
-            ? await api.matches.getLive()
-            : await api.matches.getByDate(dateKey);
+        if (dateOffset === 0) {
+          const [liveRes, todayRes] = await Promise.allSettled([
+            api.matches.getLive(),
+            api.matches.getByDate(dateKey),
+          ]);
+          const liveGroups = liveRes.status === 'fulfilled' ? liveRes.value : [];
+          const todayGroups = todayRes.status === 'fulfilled' ? todayRes.value : [];
+          const merged = mergeCompetitionGroups(liveGroups, todayGroups);
+          if (merged.length > 0) {
+            return { groups: merged, source: 'live' };
+          }
+          return {
+            groups: getDemoCompetitionGroupsForDate(0),
+            source: 'simulation',
+          };
+        }
+
+        const res = await api.matches.getByDate(dateKey);
         if (res && res.length > 0) {
           return { groups: res, source: 'live' };
         }
@@ -106,10 +224,10 @@ export default function MatchdayScoreboardPage() {
           addedTime: overlay.addedTime ?? m.addedTime,
           predictions: overlay.predictions?.live
             ? {
-                homeWin: overlay.predictions.live.homeWin,
-                draw: overlay.predictions.live.draw,
-                awayWin: overlay.predictions.live.awayWin,
-              }
+              homeWin: overlay.predictions.live.homeWin,
+              draw: overlay.predictions.live.draw,
+              awayWin: overlay.predictions.live.awayWin,
+            }
             : m.predictions,
         };
       }),
@@ -120,9 +238,7 @@ export default function MatchdayScoreboardPage() {
     const q = searchTerm.trim().toLowerCase();
 
     return groups
-      .filter(
-        (g) => selectedCompetitionId === 'ALL' || g.competition.id === selectedCompetitionId,
-      )
+      .filter((g) => matchesLeagueFilter(g.competition, selectedLeague))
       .map((g) => ({
         ...g,
         matches: g.matches.filter((m) => {
@@ -145,7 +261,7 @@ export default function MatchdayScoreboardPage() {
         }),
       }))
       .filter((g) => g.matches.length > 0);
-  }, [groups, selectedCompetitionId, statusFilter, searchTerm]);
+  }, [groups, selectedLeague, statusFilter, searchTerm]);
 
   const totalLiveCount = useMemo(() => {
     return groups.reduce(
@@ -158,6 +274,48 @@ export default function MatchdayScoreboardPage() {
     return filteredGroups.reduce((sum, g) => sum + g.matches.length, 0);
   }, [filteredGroups]);
 
+  const handleDateTabSelect = (offset: DateTabOffset) => {
+    setDateOffset(offset);
+    setSelectedLeague('ALL');
+    if (offset === -1) {
+      setStatusFilter('FT');
+    } else if (offset === 1) {
+      setStatusFilter('SCHEDULED');
+    } else {
+      setStatusFilter('ALL');
+    }
+  };
+
+  const handleStatusFilterSelect = (nextStatus: StatusFilter) => {
+    setStatusFilter(nextStatus);
+
+    if (nextStatus === 'LIVE') {
+      if (dateOffset !== 0) {
+        setDateOffset(0);
+      }
+      return;
+    }
+
+    if (nextStatus === 'FT') {
+      const hasFinishedInCurrent = groups.some((g) =>
+        g.matches.some((m) => isFinishedMatchStatus(m.status)),
+      );
+      if (dateOffset === 1 || (dateOffset === 0 && !hasFinishedInCurrent)) {
+        setDateOffset(-1);
+      }
+      return;
+    }
+
+    if (nextStatus === 'SCHEDULED') {
+      const hasUpcomingInCurrent = groups.some((g) =>
+        g.matches.some((m) => !isLiveMatchStatus(m.status) && !isFinishedMatchStatus(m.status)),
+      );
+      if (dateOffset === -1 || (dateOffset === 0 && !hasUpcomingInCurrent)) {
+        setDateOffset(1);
+      }
+    }
+  };
+
   const toggleCompetitionCollapse = (compId: string) => {
     setCollapsedCompetitions((prev) => ({
       ...prev,
@@ -166,32 +324,29 @@ export default function MatchdayScoreboardPage() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Matchday Scoreboard Control Bar */}
-      <section className="rounded-lg border border-[#21262D] bg-[#161B22] p-3 sm:p-4">
+    <div className="space-y-5">
+      {/* Matchday Stadium Control Bar */}
+      <section className="stadium-floodlight overflow-hidden rounded-xl border border-[#1E2F27] p-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.35)] sm:p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           {/* Horizontal Date / Matchday Selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center rounded-md border border-[#21262D] bg-[#0D1117] p-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
+            <div className="inline-flex w-full items-center rounded-lg border border-[#1E2F27] bg-[#08100D] p-1 sm:w-auto">
               {DATE_TABS.map((tab) => {
                 const active = dateOffset === tab.offset;
                 return (
                   <button
                     key={tab.offset}
                     type="button"
-                    onClick={() => {
-                      setDateOffset(tab.offset);
-                      setSelectedCompetitionId('ALL');
-                    }}
+                    onClick={() => handleDateTabSelect(tab.offset)}
                     className={cn(
-                      'flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold transition-colors',
+                      'flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors sm:flex-initial',
                       active
-                        ? 'bg-[#21262D] text-white'
+                        ? 'bg-[#13221B] text-white ring-1 ring-emerald-500/35'
                         : 'text-slate-400 hover:text-slate-200',
                     )}
                   >
                     {tab.offset === 0 && (
-                      <Calendar className="h-3 w-3 text-emerald-400" />
+                      <Calendar className="h-3.5 w-3.5 text-emerald-400" />
                     )}
                     <span>{tab.label}</span>
                     <span className="hidden font-mono text-[10px] tabular-nums text-slate-500 sm:inline">
@@ -205,7 +360,7 @@ export default function MatchdayScoreboardPage() {
             <div className="flex items-center gap-2 pl-1 font-mono text-[11px] tabular-nums text-slate-400">
               <span>{totalFixtureCount} matches</span>
               {totalLiveCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-400">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   {totalLiveCount} live
                 </span>
@@ -213,9 +368,9 @@ export default function MatchdayScoreboardPage() {
             </div>
           </div>
 
-          {/* Status Filter & Quick Search */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center rounded-md border border-[#21262D] bg-[#0D1117] p-0.5">
+          {/* Status Filter & Full-Width Mobile/Tablet Search */}
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+            <div className="grid grid-cols-4 items-center rounded-lg border border-[#1E2F27] bg-[#08100D] p-1 sm:inline-flex">
               {(
                 [
                   { key: 'ALL', label: 'All' },
@@ -227,11 +382,11 @@ export default function MatchdayScoreboardPage() {
                 <button
                   key={st.key}
                   type="button"
-                  onClick={() => setStatusFilter(st.key)}
+                  onClick={() => handleStatusFilterSelect(st.key)}
                   className={cn(
-                    'rounded px-2.5 py-1 text-xs font-medium transition-colors',
+                    'rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors sm:py-1',
                     statusFilter === st.key
-                      ? 'bg-[#21262D] text-white'
+                      ? 'bg-[#13221B] text-white ring-1 ring-emerald-500/35'
                       : 'text-slate-400 hover:text-slate-200',
                   )}
                 >
@@ -240,41 +395,39 @@ export default function MatchdayScoreboardPage() {
               ))}
             </div>
 
-            <div className="relative flex-1 sm:flex-initial">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+            <div className="relative w-full lg:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 lg:h-3.5 lg:w-3.5" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Filter club or league..."
-                className="h-8 w-full rounded-md border border-[#21262D] bg-[#0D1117] pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#30363D] focus:outline-none sm:w-48"
+                aria-label="Filter club or league"
+                className="h-11 w-full rounded-lg border border-[#1E2F27] bg-[#08100D] pl-9 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none lg:h-9 lg:text-xs"
               />
             </div>
           </div>
         </div>
 
-        {/* League Filter Tabs */}
-        <div className="mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-[#21262D] pt-2.5">
-          {[
-            { id: 'ALL', label: 'All Leagues' },
-            ...groups.map((g) => ({
-              id: g.competition.id,
-              label: g.competition.shortName || g.competition.name,
-            })),
-          ].map((pill) => {
-            const active = selectedCompetitionId === pill.id;
+        {/* League Filter Tabs (including International) */}
+        <div className="no-scrollbar mt-3.5 flex items-center gap-1.5 overflow-x-auto border-t border-[#1E2F27] pt-3">
+          {LEAGUE_PILLS.map((pill) => {
+            const active = selectedLeague === pill.id;
             return (
               <button
                 key={pill.id}
                 type="button"
-                onClick={() => setSelectedCompetitionId(pill.id)}
+                onClick={() => setSelectedLeague(pill.id)}
                 className={cn(
-                  'shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
                   active
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                    : 'border-[#21262D] bg-[#0D1117] text-slate-400 hover:border-[#30363D] hover:text-white',
+                    ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.12)]'
+                    : 'border-[#1E2F27] bg-[#08100D] text-slate-300 hover:border-emerald-500/30 hover:text-white',
                 )}
               >
+                {pill.id === 'INTERNATIONAL' && (
+                  <Globe className={cn('h-3.5 w-3.5', active ? 'text-emerald-300' : 'text-slate-400')} />
+                )}
                 {pill.label}
               </button>
             );
@@ -284,7 +437,7 @@ export default function MatchdayScoreboardPage() {
 
       {/* Active Goal / Card Flash Strip */}
       {activeFlashes.length > 0 && (
-        <section className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/35 bg-[#121D17] px-3 py-2">
+        <section className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/35 bg-[#0E1E16] px-3.5 py-2.5">
           <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-400">
             <Flame className="h-3.5 w-3.5 text-amber-400" />
             Live Update
@@ -293,7 +446,7 @@ export default function MatchdayScoreboardPage() {
             <Link
               key={f.id}
               href={`/match/${f.matchId}`}
-              className="rounded border border-[#30363D] bg-[#0D1117] px-2 py-0.5 text-xs font-medium text-white hover:border-emerald-500/40"
+              className="rounded-md border border-[#1E2F27] bg-[#08100D] px-2.5 py-1 text-xs font-medium text-white hover:border-emerald-500/40"
             >
               {f.message}
             </Link>
@@ -303,22 +456,22 @@ export default function MatchdayScoreboardPage() {
 
       {/* Collapsible Competition Scoreboard Groups */}
       {isFetching && groups.length === 0 ? (
-        <div className="rounded-lg border border-[#21262D] bg-[#161B22] p-10 text-center font-mono text-xs text-slate-400">
+        <div className="stadium-surface rounded-xl p-10 text-center font-mono text-xs text-slate-400">
           Loading matchday fixtures...
         </div>
       ) : filteredGroups.length === 0 ? (
-        <div className="rounded-lg border border-[#21262D] bg-[#161B22] p-10 text-center">
-          <p className="text-sm font-semibold text-slate-300">
+        <div className="stadium-surface rounded-xl p-10 text-center">
+          <p className="text-sm font-semibold text-slate-200">
             No matches found for this filter.
           </p>
           <button
             type="button"
             onClick={() => {
-              setSelectedCompetitionId('ALL');
+              setSelectedLeague('ALL');
               setStatusFilter('ALL');
               setSearchTerm('');
             }}
-            className="mt-3 rounded-md border border-[#30363D] bg-[#0D1117] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#21262D]"
+            className="mt-3 rounded-lg border border-[#1E2F27] bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-500/40 hover:text-white"
           >
             Reset Filters
           </button>
@@ -332,10 +485,10 @@ export default function MatchdayScoreboardPage() {
             return (
               <section
                 key={group.competition.id}
-                className="overflow-hidden rounded-lg border border-[#21262D] bg-[#0D1117]"
+                className="overflow-hidden rounded-xl border border-[#1E2F27] bg-[#09110E]"
               >
                 {/* Collapsible Competition Header */}
-                <div className="flex items-center justify-between border-b border-[#21262D] bg-[#161B22] px-3.5 py-2.5">
+                <div className="flex items-center justify-between border-b border-[#1E2F27] bg-gradient-to-r from-[#0F1B16] via-[#0D1612] to-[#0B120F] px-3.5 py-3">
                   <button
                     type="button"
                     onClick={() => toggleCompetitionCollapse(group.competition.id)}
@@ -347,7 +500,7 @@ export default function MatchdayScoreboardPage() {
                     ) : (
                       <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
                     )}
-                    <span className="flex h-6 w-8 shrink-0 items-center justify-center rounded border border-[#30363D] bg-[#0D1117] font-mono text-[10px] font-bold text-slate-200">
+                    <span className="flex h-7 w-9 shrink-0 items-center justify-center rounded-md border border-[#1E2F27] bg-[#08100D] font-mono text-[10px] font-bold text-emerald-300">
                       {group.competition.code || 'INT'}
                     </span>
                     <div className="min-w-0">
@@ -355,11 +508,11 @@ export default function MatchdayScoreboardPage() {
                         {group.competition.name}
                       </h2>
                     </div>
-                    <span className="rounded bg-[#0D1117] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-slate-400">
+                    <span className="rounded-full border border-[#1E2F27] bg-[#08100D] px-2 py-0.5 font-mono text-[10px] tabular-nums text-slate-400">
                       {group.matches.length}
                     </span>
                     {liveInGroup > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-emerald-400">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-emerald-300">
                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                         {liveInGroup} LIVE
                       </span>
@@ -368,7 +521,7 @@ export default function MatchdayScoreboardPage() {
 
                   <Link
                     href={`/competition/${group.competition.id}`}
-                    className="ml-3 shrink-0 font-mono text-[11px] font-semibold text-slate-400 transition-colors hover:text-emerald-400"
+                    className="ml-3 shrink-0 font-mono text-[11px] font-semibold text-slate-300 transition-colors hover:text-emerald-400"
                   >
                     Table →
                   </Link>
@@ -376,7 +529,7 @@ export default function MatchdayScoreboardPage() {
 
                 {/* Competition Match Cards Grid */}
                 {!isCollapsed && (
-                  <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3.5 p-3.5 md:grid-cols-2 xl:grid-cols-3">
                     {group.matches.map((match) => {
                       const overlay = matchOverrides[match.id];
                       const isGoalFlash = (goalFlashMatchIds[match.id] ?? 0) > flashNow;
