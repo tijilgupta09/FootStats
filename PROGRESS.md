@@ -1,7 +1,7 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 14, 2026 (Phase 6 Redesign Complete — FotMob/SofaScore/Cricbuzz Matchday Scoreboard, Collapsible Leagues, Authentic `#0D1117`/`#161B22` Broadcast Surfaces, & 5-Tab Match Center built & verified)  
-> **Previous Update:** December 14, 2026  
+> **Last Updated:** December 27, 2026 (Phase 7 Complete — Multi-Stage Production Dockerfiles, `docker-compose.prod.yml`, GitHub Actions CI/CD, & k6 Load Test Script created)  
+> **Previous Update:** December 14, 2026 (Phase 6 Redesign Complete — FotMob/SofaScore/Cricbuzz Matchday Scoreboard, Collapsible Leagues, Authentic `#0D1117`/`#161B22` Broadcast Surfaces, & 5-Tab Match Center built & verified)  
 > **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
 > **Turborepo Build Status:** ✅ `api-gateway` (`tsc --noEmit -p apps/api-gateway/tsconfig.json`) and `apps/web` (`tsc --noEmit` & `next build`) compile cleanly with 0 TypeScript errors
 
@@ -179,6 +179,23 @@
   - [x] Build Team Hub (`src/app/team/[id]/page.tsx`) with `GK`/`DEF`/`MID`/`FWD` grouped squad roster, recent form, and ELO trend chart.
   - [x] Build Cricbuzz/FotMob-style Player Profile & Stats Page (`src/app/player/[id]/page.tsx`) with bio, season telemetry cards, per-90 breakdown, and match log.
   - [x] Build Intel Feed (`src/app/news/page.tsx`) and live Scout Search (`src/app/search/page.tsx`).
+
+---
+
+## Phase 7: Production Hardening, CI/CD & Load Testing
+- **Status:** Complete
+- **File Manifest (Load ONLY these files for Phase 7):**
+  - `.dockerignore`
+  - `apps/api-gateway/Dockerfile`
+  - `apps/web/Dockerfile`
+  - `docker-compose.prod.yml`
+  - `.github/workflows/ci.yml`
+  - `scripts/load-test.js`
+- **Checklist:**
+  - [x] Multi-stage production `node:22-alpine` Dockerfiles with `turbo prune --docker` + `pnpm prune --prod --ignore-scripts`, non-root users, and container healthchecks (`apps/api-gateway/Dockerfile`, `apps/web/Dockerfile`, `.dockerignore`).
+  - [x] Production Compose stack (`docker-compose.prod.yml`) wiring `api-gateway`, `web`, PostgreSQL 16, Redis 7, Redpanda, and Meilisearch on `footstats-net` with healthchecks, `service_healthy` dependencies, and persistent named volumes.
+  - [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) on push/PR to `main`: pnpm cache, frozen install, workspace `tsc --noEmit`, `api-football.provider.test.ts` unit tests, and Turborepo builds for `api-gateway` and `web`.
+  - [x] k6 load test script (`scripts/load-test.js`) ramping VUs against `GET /api/v1/matches/live`, `GET /api/v1/competitions`, and Socket.io v4/WebSocket (`room:dashboard`) with `p(95) < 250ms` latency thresholds.
 
 ---
 

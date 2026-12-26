@@ -1,0 +1,190 @@
+# ═══════════════════════════════════════════════════════════════
+# FootStats — Docker Compose (Production Stack)
+# Override all default credentials via .env or runtime secrets.
+# ═══════════════════════════════════════════════════════════════
+
+services:
+  # ─── PostgreSQL 16 ──────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: footstats-postgres-prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-footstats}
+      POSTGRES_USER: ${POSTGRES_USER:-footstats}
+      # Override via .env / secrets manager in production
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-footstats_prod}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    networks:
+      - footstats-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-footstats} -d ${POSTGRES_DB:-footstats}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis 7 ────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: footstats-redis-prod
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_prod_data:/data
+    networks:
+      - footstats-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ─── Redpanda (Kafka-compatible broker) ─────────────────────
+  redpanda:
+    image: redpandadata/redpanda:v24.3.1
+    container_name: footstats-redpanda-prod
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --smp
+      - "1"
+      - --memory
+      - "512M"
+      - --reserve-memory
+      - "0M"
+      - --overprovisioned
+      - --node-id
+      - "0"
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:29092
+      - --advertise-kafka-addr
+      - PLAINTEXT://redpanda:29092
+    volumes:
+      - redpanda_prod_data:/var/lib/redpanda/data
+    networks:
+      - footstats-net
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ─── Meilisearch (Instant Search) ──────────────────────────
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    container_name: footstats-meilisearch-prod
+    restart: unless-stopped
+    environment:
+      # Override via .env / secrets manager in production
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-footstats_prod_master_key}
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meilisearch_prod_data:/meili_data
+    networks:
+      - footstats-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7700/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── API Gateway (Fastify + Socket.io + Workers + ML) ───────
+  api-gateway:
+    build:
+      context: .
+      dockerfile: apps/api-gateway/Dockerfile
+    container_name: footstats-api-gateway-prod
+    restart: unless-stopped
+    ports:
+      - "${API_PORT:-4000}:4000"
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-footstats}:${POSTGRES_PASSWORD:-footstats_prod}@postgres:5432/${POSTGRES_DB:-footstats}
+      REDIS_URL: redis://redis:6379
+      KAFKA_BROKERS: redpanda:29092
+      MEILISEARCH_HOST: http://meilisearch:7700
+      MEILISEARCH_API_KEY: ${MEILI_MASTER_KEY:-footstats_prod_master_key}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      DATA_PROVIDER: ${DATA_PROVIDER:-mock}
+      API_FOOTBALL_KEY: ${API_FOOTBALL_KEY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+    networks:
+      - footstats-net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/health').then(r=>r.ok?process.exit(0):fetch('http://127.0.0.1:4000/api/v1/competitions').then(r2=>process.exit(r2.ok?0:1))).catch(()=>process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ─── Web Frontend (Next.js 15 App Router) ──────────────────
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-http://localhost:4000}
+    container_name: footstats-web-prod
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-http://localhost:4000}
+      INTERNAL_API_URL: http://api-gateway:4000
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - footstats-net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+networks:
+  footstats-net:
+    driver: bridge
+
+volumes:
+  postgres_prod_data:
+    driver: local
+  redis_prod_data:
+    driver: local
+  redpanda_prod_data:
+    driver: local
+  meilisearch_prod_data:
+    driver: local

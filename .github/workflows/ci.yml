@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck all workspaces
+        run: |
+          pnpm exec tsc --noEmit -p packages/shared-types/tsconfig.json
+          pnpm exec tsc --noEmit -p packages/db/tsconfig.json
+          pnpm exec tsc --noEmit -p apps/api-gateway/tsconfig.json
+          pnpm --filter @footstats/web run typecheck
+
+      - name: Run API-Football provider unit tests
+        run: pnpm --filter @footstats/api-gateway exec tsx --test src/ingestion/api-football.provider.test.ts
+
+      - name: Build api-gateway and web
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          NEXT_PUBLIC_API_URL: http://localhost:4000
+          NEXT_PUBLIC_WS_URL: http://localhost:4000
+        run: pnpm exec turbo run build --filter=@footstats/api-gateway --filter=@footstats/web

@@ -1,0 +1,29 @@
+# Git & editor metadata
+.git
+.github
+.vscode
+.idea
+
+# Build caches & dependency trees
+.turbo
+node_modules
+**/node_modules
+dist
+**/dist
+.next
+**/.next
+coverage
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Environment & secrets (keep example)
+.env
+.env.*
+!.env.example
+
+# Non-runtime scripts & docs
+scripts/load-test.js
+*.md
