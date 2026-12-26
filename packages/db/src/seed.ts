@@ -21,7 +21,10 @@ const COUNTRIES = [
   { name: 'Italy', code2: 'IT', code3: 'ITA', continent: 'Europe' },
   { name: 'Germany', code2: 'DE', code3: 'DEU', continent: 'Europe' },
   { name: 'France', code2: 'FR', code3: 'FRA', continent: 'Europe' },
+  { name: 'Argentina', code2: 'AR', code3: 'ARG', continent: 'South America' },
+  { name: 'Brazil', code2: 'BR', code3: 'BRA', continent: 'South America' },
   { name: 'Europe', code2: null, code3: null, continent: 'Europe' },
+  { name: 'World', code2: null, code3: null, continent: 'World' },
 ] as const;
 
 const COMPETITIONS = [
@@ -31,9 +34,32 @@ const COMPETITIONS = [
   { name: 'Bundesliga', short: 'BL', code: 'BL', country: 'Germany', tier: 'TIER_1', type: 'LEAGUE', order: 4 },
   { name: 'Ligue 1', short: 'L1', code: 'L1', country: 'France', tier: 'TIER_1', type: 'LEAGUE', order: 5 },
   { name: 'Champions League', short: 'UCL', code: 'UCL', country: 'Europe', tier: 'TIER_1', type: 'CUP', order: 0 },
+  { name: 'FIFA World Cup', short: 'World Cup', code: 'WC', country: 'World', tier: 'TIER_1', type: 'CUP', order: 6 },
+  { name: 'UEFA Nations League', short: 'Nations League', code: 'UNL', country: 'Europe', tier: 'TIER_1', type: 'CUP', order: 7 },
+  { name: 'International Friendlies', short: 'Friendlies', code: 'INT', country: 'World', tier: 'TIER_1', type: 'CUP', order: 8 },
 ] as const;
 
-const TEAMS: Record<string, Array<{ name: string; short: string; code: string; elo: number; venue: string; city: string; capacity: number }>> = {
+interface SeedTeam {
+  name: string;
+  short: string;
+  code: string;
+  elo: number;
+  venue: string;
+  city: string;
+  capacity: number;
+  country?: string;
+}
+
+const NATIONAL_TEAMS: SeedTeam[] = [
+  { name: 'Argentina', short: 'Argentina', code: 'ARG', elo: 2140, venue: 'Estadio Monumental', city: 'Buenos Aires', capacity: 84567, country: 'Argentina' },
+  { name: 'France', short: 'France', code: 'FRA', elo: 2085, venue: 'Stade de France', city: 'Saint-Denis', capacity: 80698, country: 'France' },
+  { name: 'Spain', short: 'Spain', code: 'ESP', elo: 2115, venue: 'Estadio Olímpico de La Cartuja', city: 'Seville', capacity: 57619, country: 'Spain' },
+  { name: 'England', short: 'England', code: 'ENG', elo: 2020, venue: 'Wembley Stadium', city: 'London', capacity: 90000, country: 'England' },
+  { name: 'Brazil', short: 'Brazil', code: 'BRA', elo: 1995, venue: 'Estádio do Maracanã', city: 'Rio de Janeiro', capacity: 78838, country: 'Brazil' },
+  { name: 'Germany', short: 'Germany', code: 'GER', elo: 2030, venue: 'Olympiastadion Berlin', city: 'Berlin', capacity: 74475, country: 'Germany' },
+];
+
+const TEAMS: Record<string, SeedTeam[]> = {
   PL: [
     { name: 'Arsenal', short: 'Arsenal', code: 'ARS', elo: 1920, venue: 'Emirates Stadium', city: 'London', capacity: 60704 },
     { name: 'Manchester City', short: 'Man City', code: 'MCI', elo: 1945, venue: 'Etihad Stadium', city: 'Manchester', capacity: 53400 },
@@ -82,6 +108,9 @@ const TEAMS: Record<string, Array<{ name: string; short: string; code: string; e
     { name: 'LOSC Lille', short: 'Lille', code: 'LIL', elo: 1790, venue: 'Stade Pierre-Mauroy', city: 'Lille', capacity: 50157 },
     { name: 'Olympique Lyonnais', short: 'Lyon', code: 'LYO', elo: 1780, venue: 'Groupama Stadium', city: 'Lyon', capacity: 59186 },
   ],
+  WC: NATIONAL_TEAMS,
+  UNL: NATIONAL_TEAMS.filter((t) => ['FRA', 'ESP', 'ENG', 'GER'].includes(t.code)),
+  INT: NATIONAL_TEAMS,
 };
 
 // ─── Main Seed Function ─────────────────────────────────────
@@ -158,12 +187,14 @@ async function seed(): Promise<void> {
     let totalTeams = 0;
 
     for (const [compCode, teams] of Object.entries(TEAMS)) {
-      const countryName = COMPETITIONS.find((c) => c.code === compCode)?.country;
-      const countryId = countryName ? countryIds.get(countryName) : null;
+      const compCountryName = COMPETITIONS.find((c) => c.code === compCode)?.country;
       const compId = competitionIds.get(compCode);
       const seasonId = seasonIds.get(compCode);
 
       for (const team of teams) {
+        const teamCountryName = team.country ?? compCountryName;
+        const countryId = teamCountryName ? countryIds.get(teamCountryName) : null;
+
         // Insert venue
         const venueResult = await client.query(
           `INSERT INTO venues (name, city, country_id, capacity)

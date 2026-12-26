@@ -25,6 +25,18 @@ const MOCK_COMPETITIONS = [
   { id: 'BL', name: 'Bundesliga', country: 'Germany' },
   { id: 'L1', name: 'Ligue 1', country: 'France' },
   { id: 'UCL', name: 'Champions League', country: 'Europe' },
+  { id: 'WC', name: 'FIFA World Cup', country: 'World' },
+  { id: 'UNL', name: 'UEFA Nations League', country: 'Europe' },
+  { id: 'INT', name: 'International Friendlies', country: 'World' },
+];
+
+const NATIONAL_MOCK_TEAMS = [
+  { id: 'ARG', name: 'Argentina', short: 'ARG', elo: 2140 },
+  { id: 'FRA', name: 'France', short: 'FRA', elo: 2085 },
+  { id: 'ESP', name: 'Spain', short: 'ESP', elo: 2115 },
+  { id: 'ENG', name: 'England', short: 'ENG', elo: 2020 },
+  { id: 'BRA', name: 'Brazil', short: 'BRA', elo: 1995 },
+  { id: 'GER', name: 'Germany', short: 'GER', elo: 2030 },
 ];
 
 const MOCK_TEAMS: Record<string, Array<{ id: string; name: string; short: string; elo: number }>> = {
@@ -80,6 +92,9 @@ const MOCK_TEAMS: Record<string, Array<{ id: string; name: string; short: string
     { id: 'PSG', name: 'Paris Saint-Germain', short: 'PSG', elo: 1890 },
     { id: 'INT', name: 'Inter Milan', short: 'INT', elo: 1890 },
   ],
+  WC: NATIONAL_MOCK_TEAMS,
+  UNL: NATIONAL_MOCK_TEAMS.filter((t) => ['FRA', 'ESP', 'ENG', 'GER'].includes(t.id)),
+  INT: NATIONAL_MOCK_TEAMS,
 };
 
 const PLAYER_NAMES = [
@@ -130,16 +145,74 @@ function pick<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]!;
 }
 
+function createSimulatedMatch(
+  compId: string,
+  homeTeam: { id: string; name: string; short: string },
+  awayTeam: { id: string; name: string; short: string },
+  minute: number,
+  status: string,
+): SimMatch {
+  return {
+    id: `sim_${compId}_${homeTeam.id}_${awayTeam.id}`,
+    compId,
+    homeTeam: { id: homeTeam.id, name: homeTeam.name, short: homeTeam.short },
+    awayTeam: { id: awayTeam.id, name: awayTeam.name, short: awayTeam.short },
+    homeScore: rand(0, 2),
+    awayScore: rand(0, 2),
+    homeHtScore: status !== '1H' ? rand(0, 1) : null,
+    awayHtScore: status !== '1H' ? rand(0, 1) : null,
+    minute,
+    addedTime: 0,
+    status,
+    kickoffAt: new Date(Date.now() - minute * 60 * 1000).toISOString(),
+    events: [],
+    possession: rand(35, 65),
+    homeXg: parseFloat((Math.random() * 2.5).toFixed(2)),
+    awayXg: parseFloat((Math.random() * 2.0).toFixed(2)),
+    homeShots: rand(3, 14),
+    awayShots: rand(2, 12),
+    homeShotsOT: rand(1, 6),
+    awayShotsOT: rand(1, 5),
+    homeCorners: rand(1, 8),
+    awayCorners: rand(1, 7),
+    homeFouls: rand(3, 14),
+    awayFouls: rand(3, 14),
+  };
+}
+
 function initializeSimulation(): void {
   if (initialized) return;
   initialized = true;
 
-  // Create 4-6 concurrent live matches across different leagues
-  const numMatches = rand(4, 6);
   const usedPairings = new Set<string>();
 
-  for (let i = 0; i < numMatches; i++) {
-    const comp = pick(MOCK_COMPETITIONS);
+  // Always seed 2 live international fixtures so International mode has live data
+  const guaranteedInternational: Array<{ compId: string; home: string; away: string }> = [
+    { compId: 'WC', home: 'ARG', away: 'FRA' },
+    { compId: 'UNL', home: 'ESP', away: 'GER' },
+  ];
+
+  for (const spec of guaranteedInternational) {
+    const teams = MOCK_TEAMS[spec.compId];
+    const homeTeam = teams?.find((t) => t.id === spec.home);
+    const awayTeam = teams?.find((t) => t.id === spec.away);
+    if (!homeTeam || !awayTeam) continue;
+
+    const minute = rand(18, 72);
+    const status = minute <= 45 ? '1H' : '2H';
+    const match = createSimulatedMatch(spec.compId, homeTeam, awayTeam, minute, status);
+    activeMatches.set(match.id, match);
+    usedPairings.add(`${homeTeam.id}-${awayTeam.id}`);
+  }
+
+  // Create 3-4 additional concurrent live club matches across leagues
+  const clubCompetitions = MOCK_COMPETITIONS.filter(
+    (c) => !['WC', 'UNL', 'INT'].includes(c.id),
+  );
+  const numClubMatches = rand(3, 4);
+
+  for (let i = 0; i < numClubMatches; i++) {
+    const comp = pick(clubCompetitions);
     const teams = MOCK_TEAMS[comp.id]!;
     let homeTeam = pick(teams);
     let awayTeam = pick(teams);
@@ -156,38 +229,10 @@ function initializeSimulation(): void {
     }
     usedPairings.add(`${homeTeam.id}-${awayTeam.id}`);
 
-    const matchId = `sim_${comp.id}_${homeTeam.id}_${awayTeam.id}`;
     const minute = rand(1, 85);
     const status = minute <= 45 ? '1H' : minute === 46 ? 'HT' : '2H';
-
-    const match: SimMatch = {
-      id: matchId,
-      compId: comp.id,
-      homeTeam: { id: homeTeam.id, name: homeTeam.name, short: homeTeam.short },
-      awayTeam: { id: awayTeam.id, name: awayTeam.name, short: awayTeam.short },
-      homeScore: rand(0, 2),
-      awayScore: rand(0, 2),
-      homeHtScore: status !== '1H' ? rand(0, 1) : null,
-      awayHtScore: status !== '1H' ? rand(0, 1) : null,
-      minute,
-      addedTime: 0,
-      status,
-      kickoffAt: new Date(Date.now() - minute * 60 * 1000).toISOString(),
-      events: [],
-      possession: rand(35, 65),
-      homeXg: parseFloat((Math.random() * 2.5).toFixed(2)),
-      awayXg: parseFloat((Math.random() * 2.0).toFixed(2)),
-      homeShots: rand(3, 14),
-      awayShots: rand(2, 12),
-      homeShotsOT: rand(1, 6),
-      awayShotsOT: rand(1, 5),
-      homeCorners: rand(1, 8),
-      awayCorners: rand(1, 7),
-      homeFouls: rand(3, 14),
-      awayFouls: rand(3, 14),
-    };
-
-    activeMatches.set(matchId, match);
+    const match = createSimulatedMatch(comp.id, homeTeam, awayTeam, minute, status);
+    activeMatches.set(match.id, match);
   }
 
   console.log(`[MockProvider] Initialized ${activeMatches.size} simulated live matches`);
@@ -413,7 +458,68 @@ export class MockDataProvider implements DataProvider {
     const startDate = new Date(from);
     const endDate = new Date(to);
 
+    const internationalSchedule: Array<{
+      offsetDays: number;
+      compId: string;
+      home: string;
+      away: string;
+      hourUtc: number;
+      roundName: string;
+    }> = [
+      // Yesterday (FT window)
+      { offsetDays: -1, compId: 'WC', home: 'BRA', away: 'GER', hourUtc: 19, roundName: 'FT — Group Stage' },
+      { offsetDays: -1, compId: 'UNL', home: 'ENG', away: 'FRA', hourUtc: 20, roundName: 'FT — League A' },
+      // Today (LIVE window)
+      { offsetDays: 0, compId: 'WC', home: 'ARG', away: 'FRA', hourUtc: 19, roundName: 'LIVE — Knockout' },
+      { offsetDays: 0, compId: 'UNL', home: 'ESP', away: 'GER', hourUtc: 20, roundName: 'LIVE — League A' },
+      { offsetDays: 0, compId: 'INT', home: 'BRA', away: 'ENG', hourUtc: 21, roundName: 'International Friendly' },
+      // Tomorrow (NS window)
+      { offsetDays: 1, compId: 'WC', home: 'ESP', away: 'ARG', hourUtc: 19, roundName: 'Quarter-Final' },
+      { offsetDays: 1, compId: 'INT', home: 'FRA', away: 'GER', hourUtc: 20, roundName: 'International Friendly' },
+      { offsetDays: 1, compId: 'INT', home: 'ENG', away: 'BRA', hourUtc: 21, roundName: 'International Friendly' },
+    ];
+
+    const internationalIds = new Set(['WC', 'UNL', 'INT']);
+    const addedIntlIds = new Set<string>();
+
+    const nowUtc = new Date();
+    for (const item of internationalSchedule) {
+      const kickoff = new Date(Date.UTC(
+        nowUtc.getUTCFullYear(),
+        nowUtc.getUTCMonth(),
+        nowUtc.getUTCDate() + item.offsetDays,
+        item.hourUtc,
+        0,
+        0,
+      ));
+      const comp = MOCK_COMPETITIONS.find((c) => c.id === item.compId);
+      const teams = MOCK_TEAMS[item.compId];
+      const home = teams?.find((t) => t.id === item.home);
+      const away = teams?.find((t) => t.id === item.away);
+      if (!comp || !home || !away) continue;
+
+      if (kickoff.getTime() >= startDate.getTime() - 24 * 60 * 60 * 1000 &&
+          kickoff.getTime() <= endDate.getTime() + 24 * 60 * 60 * 1000) {
+        const providerId = `fix_${comp.id}_${home.id}_${away.id}_d${item.offsetDays}`;
+        addedIntlIds.add(providerId);
+        fixtures.push({
+          providerId,
+          homeTeamProvId: home.id,
+          homeTeamName: home.name,
+          awayTeamProvId: away.id,
+          awayTeamName: away.name,
+          competitionProvId: comp.id,
+          competitionName: comp.name,
+          kickoffAt: kickoff.toISOString(),
+          matchday: 1,
+          roundName: item.roundName,
+          venueName: `${home.name} National Stadium`,
+        });
+      }
+    }
+
     for (const comp of MOCK_COMPETITIONS) {
+      if (internationalIds.has(comp.id)) continue;
       const teams = MOCK_TEAMS[comp.id]!;
       for (let i = 0; i < teams.length - 1; i += 2) {
         const home = teams[i]!;

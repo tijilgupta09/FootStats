@@ -126,11 +126,11 @@ function matchesLeagueFilter(
       return (
         tier === 'INTERNATIONAL' ||
         tier === 'CONTINENTAL' ||
-        ['INT', 'WC', 'EURO', 'UNL', 'UCL', 'UEL', 'UECL', 'COPA', 'AFCON'].includes(code) ||
-        /(international|world cup|euro|nations league|copa|afcon|champions league|europa|conference|uefa|fifa|friendly|qualif)/.test(
-          name,
-        )
-      );
+          ['INT', 'INTL', 'WC', 'FWC', 'EURO', 'UNL', 'NL', 'UCL', 'UEL', 'UECL', 'COPA', 'AFCON'].includes(code) ||
+          /(international|world cup|euro|nations league|copa|afcon|champions league|europa|conference|uefa|fifa|friendl|qualif)/.test(
+            name,
+          )
+        );
     default:
       return true;
   }

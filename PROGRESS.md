@@ -68,7 +68,7 @@
   - [x] Time-series tables: `match_probability_ticks`, `match_momentum_ticks`, `team_elo_history`, `team_xg_rolling`.
   - [x] Trigram fuzzy search extension (`pg_trgm`) and indexing on competitions, teams, and players.
   - [x] ML Schema Migration 002 (`002_ml_schema.sql`): extended `match_momentum_ticks` (`momentum_home`, `momentum_away`, `pressure_home`, `pressure_away`, `dominant_team`), added `UNIQUE(match_id, time)` constraints for idempotent ticks upsert, created `team_season_ratings` table.
-  - [x] Seed dataset (`seed.ts`) covering 6 major competitions (Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League).
+  - [x] Seed dataset (`seed.ts`) covering 9 competitions (Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, FIFA World Cup, UEFA Nations League, International Friendlies) and 6 national teams (ARG, FRA, ESP, ENG, BRA, GER) with matching codes and Elo ratings.
   - [x] Start Docker daemon and launch containers (`docker-compose up -d`).
   - [x] Execute initial database migration (`pnpm db:migrate`) and seed (`pnpm db:seed`).
 
@@ -90,7 +90,7 @@
   - `apps/api-gateway/src/ingestion/standings-sync.worker.ts`
   - `apps/api-gateway/src/ingestion/state-diff.ts`
 - **Checklist:**
-  - [x] Data provider interface (`provider.interface.ts`) and Mock Data Provider (`mock.provider.ts`) with full match simulation, event generator, dynamic xG, formations, and stats.
+  - [x] Data provider interface (`provider.interface.ts`) and Mock Data Provider (`mock.provider.ts`) with full match simulation, event generator, dynamic xG, formations, stats, and International Football competitions (`WC`, `UNL`, `INT`) + fixtures across Yesterday (`FT`), Today (`LIVE`), and Tomorrow (`NS`).
   - [x] State Diffing Engine (`state-diff.ts`) using FNV-1a 32-bit state hashing to detect delta changes without redundant downstream processing.
   - [x] Kafka Consumer Group (`consumers.ts`) for match state deltas, individual match events, and league standings upserting.
   - [x] BullMQ Periodic Workers: `live-poller.worker.ts` (5s), `fixture-sync.worker.ts` (5m), `standings-sync.worker.ts` (5m), `news-poll.worker.ts` (2m).
@@ -173,7 +173,7 @@
   - [x] Implement Socket.io client (`src/lib/socket.ts`) and `useSocket` hooks (`src/hooks/useSocket.ts`) subscribing to `room:dashboard`, `room:match:<id>`, and `room:competition:<id>`.
   - [x] Implement Zustand live store (`src/store/useLiveStore.ts`) for real-time score updates, Goal Flash border/banner triggers, null-safe event normalization, and probability/momentum ticks.
   - [x] Build crisp `#0D1117` / `#161B22` broadcast theme (`src/app/globals.css`), root layout (`src/app/layout.tsx`), `BroadcastHeader` + live score strip, `RollingNumber`, and `SpotlightMatchCard` with real live xG, minute badge, latest event snippet, club accent crests, and win-probability split bar (removed AI hero/KPI filler and glow effects).
-  - [x] Build Matchday Scoreboard (`src/app/page.tsx`) with horizontal `Yesterday | Today | Tomorrow` date selector and collapsible competition headers (Premier League, Champions League, La Liga, Serie A, Bundesliga).
+  - [x] Build Matchday Scoreboard (`src/app/page.tsx`) with horizontal `Yesterday | Today | Tomorrow` date selector, `International` league filter pill (matching `WC`, `UNL`, `INT`, `INTL`, `FWC`, `NL`, `Friendlies`), and collapsible competition headers.
   - [x] Build 5-tab Match Center (`src/app/match/[id]/page.tsx`): **Summary & Timeline**, **Lineups & Pitch** (clickable players opening `/player/[id]`), **Stats & xG** (side-by-side comparison bars), **ML Odds & Momentum** (Recharts curves), and **Table** (live competition standings).
   - [x] Build Competition Hub & interactive standings (`src/app/competition/[id]/page.tsx`) with clickable club links, `W D L W W` form badges, and league fixtures.
   - [x] Build Team Hub (`src/app/team/[id]/page.tsx`) with `GK`/`DEF`/`MID`/`FWD` grouped squad roster, recent form, and ELO trend chart.
