@@ -8,8 +8,7 @@
 ---
 
 ## ⚠️ Needs Special Attention / Incomplete Queue
-- [ ] **[Phase 4 - `apps/api-gateway/src/ml/poisson.ts`]** Dynamic calibration of league-specific Dixon-Coles parameters from historical match database is pending.
-- [ ] **[Phase 4 - `apps/api-gateway/src/ml/inference.consumer.ts`]** Scheduled background worker to recompute `team_season_ratings` from finished match stats is pending.
+- _None — all Phase 1–6 items resolved._
 
 ---
 
@@ -113,8 +112,8 @@
   - [x] In-game Live Win Probability Engine (`live-probability.ts`): triggered on state-altering Kafka events, time-decay remaining $\lambda_{\text{remaining}} = \lambda_{\text{full}} \times (1 - \text{minute}/90)$, score convolution, cumulative live xG, near-FT uncertainty compression.
   - [x] Live Momentum & Pressure Indexing (`momentum.ts`): exponential decay weighting over 20-minute window ($k = 0.08$), weighted event impacts (Goal $+25$, Red Card $-20$, Penalty $+12$, VAR $\pm 20$), territorial pressure index, composite dominance score (60% momentum + 40% pressure) producing `dominantTeam`.
   - [x] ML Inference Consumer Daemon (`inference.consumer.ts`): Kafka consumer group `footstats-ml-inference` subscribed to `ml.inference.trigger`, writes to `match_probability_ticks` & `match_momentum_ticks`, updates `matches.predictions` JSONB, publishes to Redis `channel:match:<id>:predictions`.
-  - [ ] Dynamic calibration of league-specific Dixon-Coles parameters from historical match database.
-  - [ ] Scheduled background worker to recompute `team_season_ratings` from finished match stats.
+  - [x] Dynamic calibration of league-specific Dixon-Coles parameters from historical match database (`calibrateLeagueParameters` in `poisson.ts` with in-memory TTL caching and 30-match fallback).
+  - [x] Automated `team_season_ratings` recompute on `FT`/`AET`/`AP` match completion (`recomputeTeamSeasonRatings` in `inference.consumer.ts` with K-factor + goal-margin Elo updates, rolling attack/defence strengths, `team_elo_history` append, and duplicate-update guards).
 
 ---
 
