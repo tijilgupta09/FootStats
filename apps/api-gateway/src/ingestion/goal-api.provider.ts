@@ -268,9 +268,23 @@ function parseOptionalInt(value: unknown): number | undefined {
 }
 
 function normalizeBaseUrl(raw: string | undefined): string {
-  const trimmed = (raw ?? '').trim();
-  const base = trimmed.length > 0 ? trimmed : DEFAULT_GOAL_API_BASE_URL;
-  return base.replace(/\/+$/, '');
+  const stripped = (raw ?? '').trim().replace(/\/+$/, '');
+  return stripped.length > 0 ? stripped : DEFAULT_GOAL_API_BASE_URL;
+}
+
+function parseGoalApiRateLimitRemainingHeader(headers: Headers | undefined): number | null {
+  if (!headers) return null;
+  for (const name of ['x-ratelimit-remaining', 'x-ratelimit-requests-remaining']) {
+    const raw = headers.get(name);
+    if (raw === null) continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const parsed = Number.parseInt(trimmed, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return null;
 }
 
 function normalizeAuthHeader(raw: string | undefined): string {
@@ -601,13 +615,14 @@ export function mapGoalApiMatchToRawMatch(
   const stats = mapGoalApiStats(rawItem['stats'] as GoalApiMatchItem['stats']);
   const lineups = mapGoalApiLineups(rawItem['lineups'] as GoalApiMatchItem['lineups']);
 
+  const parsedMinute = parseOptionalInt(rawItem['minute']);
   const match: RawMatchData = {
     providerId: toIdString(rawItem['id']),
     providerName,
     status: mapGoalApiStatus(
       typeof rawItem['status'] === 'string' ? rawItem['status'] : undefined,
     ),
-    minute: parseOptionalInt(rawItem['minute']) ?? null,
+    minute: parsedMinute !== undefined ? Math.max(0, parsedMinute) : null,
     addedTime: Math.max(0, parseOptionalInt(rawItem['addedTime']) ?? 0),
     homeTeamProvId: homeTeamIdStr,
     homeTeamName: (homeTeamRec ? toTrimmedString(homeTeamRec['name']) : null) ?? 'Unknown',
@@ -918,6 +933,8 @@ export class GoalApiProvider implements DataProvider {
 
   async fetchFixtures(from: string, to: string): Promise<RawFixture[]> {
     const results: RawFixture[] = [];
+    let succeededCount = 0;
+    let lastError: unknown = null;
 
     for (const competitionId of this.config.competitionIds) {
       const normalized = competitionId.trim().toUpperCase();
@@ -941,12 +958,18 @@ export class GoalApiProvider implements DataProvider {
           if (!isRecord(item) || toIdString(item['id']).length === 0) continue;
           results.push(mapGoalApiMatchToRawFixture(item));
         }
+        succeededCount += 1;
       } catch (err) {
+        lastError = err;
         console.warn(
           `[GoalApi] Failed to fetch fixtures for competition ${mappedId}:`,
           (err as Error).message,
         );
       }
+    }
+
+    if (succeededCount === 0 && lastError !== null) {
+      throw lastError;
     }
 
     return results;
@@ -1151,15 +1174,9 @@ export class GoalApiProvider implements DataProvider {
           signal: controller.signal,
         });
 
-        const remainingHeader =
-          response.headers?.get('x-ratelimit-remaining') ??
-          response.headers?.get('x-ratelimit-requests-remaining') ??
-          null;
-        if (remainingHeader !== null) {
-          const parsedRemaining = Number.parseInt(remainingHeader, 10);
-          if (Number.isFinite(parsedRemaining) && parsedRemaining >= 0) {
-            this.rateLimiter.recordUpstreamRemaining(parsedRemaining);
-          }
+        const parsedRemaining = parseGoalApiRateLimitRemainingHeader(response.headers);
+        if (parsedRemaining !== null) {
+          this.rateLimiter.recordUpstreamRemaining(parsedRemaining);
         }
 
         if (response.status === 429) {

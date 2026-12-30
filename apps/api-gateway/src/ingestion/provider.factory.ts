@@ -14,7 +14,12 @@ import type {
   RawStandingRow,
 } from './provider.interface';
 import { ApiFootballProvider, type ApiFootballConfig } from './api-football.provider';
-import { GoalApiProvider, type GoalApiAuthScheme, type GoalApiConfig } from './goal-api.provider';
+import {
+  GoalApiProvider,
+  isGoalApiEnabled,
+  type GoalApiAuthScheme,
+  type GoalApiConfig,
+} from './goal-api.provider';
 import { MockDataProvider } from './mock.provider';
 
 export interface FallbackProviderOptions {
@@ -193,10 +198,15 @@ function parseIntList(raw: string | undefined): number[] | undefined {
 
 function buildApiFootballProvider(env: NodeJS.ProcessEnv): ApiFootballProvider {
   const options: ApiFootballConfig = {};
-  if (env['API_FOOTBALL_KEY'] !== undefined) options.apiKey = env['API_FOOTBALL_KEY'];
-  if (env['API_FOOTBALL_BASE_URL'] !== undefined) options.baseUrl = env['API_FOOTBALL_BASE_URL'];
+  if (env['API_FOOTBALL_KEY'] !== undefined) {
+    options.apiKey = env['API_FOOTBALL_KEY'].trim();
+  }
+  const baseUrl = env['API_FOOTBALL_BASE_URL']?.trim();
+  if (baseUrl) {
+    options.baseUrl = baseUrl;
+  }
   if (env['API_FOOTBALL_RAPIDAPI_HOST'] !== undefined) {
-    options.rapidApiHost = env['API_FOOTBALL_RAPIDAPI_HOST'];
+    options.rapidApiHost = env['API_FOOTBALL_RAPIDAPI_HOST'].trim();
   }
   const leagueIds = parseIntList(env['API_FOOTBALL_LEAGUE_IDS']);
   if (leagueIds !== undefined) options.leagueIds = leagueIds;
@@ -253,11 +263,9 @@ function buildGoalApiProvider(env: NodeJS.ProcessEnv): GoalApiProvider {
 export function createDataProvider(env: NodeJS.ProcessEnv = process.env): DataProvider {
   const mode = (env['DATA_PROVIDER'] ?? 'auto').trim().toLowerCase();
   const apiFootballKey = (env['API_FOOTBALL_KEY'] ?? '').trim();
-  const goalApiEnabled = (env['GOAL_API_ENABLED'] ?? 'false').trim().toLowerCase() === 'true';
-  const goalApiKey = (env['GOAL_API_KEY'] ?? '').trim();
   const allowMockFallback =
     (env['DATA_PROVIDER_FALLBACK_MOCK'] ?? 'true').trim().toLowerCase() !== 'false';
-  const isGoalApiReady = goalApiEnabled && goalApiKey.length > 0;
+  const isGoalApiReady = isGoalApiEnabled(env);
 
   if (mode === 'mock') {
     return new MockDataProvider();

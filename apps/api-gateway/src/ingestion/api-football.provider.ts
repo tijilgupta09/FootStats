@@ -654,11 +654,34 @@ export function mapApiFootballStandings(
 
 // ─── Helper Errors & Utilities ───────────────────────────────
 
+const DEFAULT_API_FOOTBALL_BASE_URL = 'https://v3.football.api-sports.io';
+const MAX_API_FOOTBALL_RETRY_DELAY_MS = 15_000;
+
 class NonRetryableProviderError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'NonRetryableProviderError';
   }
+}
+
+function normalizeApiFootballBaseUrl(raw: string | undefined): string {
+  const stripped = (raw ?? '').trim().replace(/\/+$/, '');
+  return stripped.length > 0 ? stripped : DEFAULT_API_FOOTBALL_BASE_URL;
+}
+
+function parseRateLimitRemainingHeader(headers: Headers | undefined): number | null {
+  if (!headers) return null;
+  for (const name of ['x-ratelimit-requests-remaining', 'x-ratelimit-remaining']) {
+    const raw = headers.get(name);
+    if (raw === null) continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const parsed = Number.parseInt(trimmed, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return null;
 }
 
 function parseLeagueIdsEnv(raw: string | undefined): number[] {
@@ -716,7 +739,7 @@ export class ApiFootballProvider implements DataProvider {
 
     this.config = {
       apiKey: (options.apiKey ?? process.env['API_FOOTBALL_KEY'] ?? '').trim(),
-      baseUrl: (options.baseUrl ?? process.env['API_FOOTBALL_BASE_URL'] ?? 'https://v3.football.api-sports.io').replace(/\/+$/, ''),
+      baseUrl: normalizeApiFootballBaseUrl(options.baseUrl ?? process.env['API_FOOTBALL_BASE_URL']),
       rapidApiHost: (options.rapidApiHost ?? process.env['API_FOOTBALL_RAPIDAPI_HOST'] ?? '').trim(),
       leagueIds: options.leagueIds ?? parseLeagueIdsEnv(process.env['API_FOOTBALL_LEAGUE_IDS']),
       season,
@@ -751,16 +774,19 @@ export class ApiFootballProvider implements DataProvider {
       this.config.cacheTtlSeconds.live,
     );
 
+    const safeItems = Array.isArray(items) ? items : [];
     const allowedLeagues = new Set(this.config.leagueIds);
     const filtered = allowedLeagues.size > 0
-      ? items.filter((item) => allowedLeagues.has(item.league.id))
-      : items;
+      ? safeItems.filter((item) => item?.league && allowedLeagues.has(item.league.id))
+      : safeItems;
 
     return filtered.map((item) => mapApiFootballFixtureToRawMatch(item, this.name));
   }
 
   async fetchFixtures(from: string, to: string): Promise<RawFixture[]> {
     const results: RawFixture[] = [];
+    let succeededCount = 0;
+    let lastError: unknown = null;
 
     for (const leagueId of this.config.leagueIds) {
       const path = `/fixtures?league=${leagueId}&season=${this.config.season}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
@@ -772,15 +798,21 @@ export class ApiFootballProvider implements DataProvider {
           cacheKey,
           this.config.cacheTtlSeconds.fixtures,
         );
-        for (const item of items) {
+        for (const item of Array.isArray(items) ? items : []) {
           results.push(mapApiFootballFixtureToRawFixture(item));
         }
+        succeededCount += 1;
       } catch (err) {
+        lastError = err;
         console.warn(
           `[ApiFootball] Failed to fetch fixtures for league ${leagueId}:`,
           (err as Error).message,
         );
       }
+    }
+
+    if (succeededCount === 0 && lastError !== null) {
+      throw lastError;
     }
 
     return results;
@@ -801,7 +833,7 @@ export class ApiFootballProvider implements DataProvider {
       this.config.cacheTtlSeconds.standings,
     );
 
-    return mapApiFootballStandings(items);
+    return mapApiFootballStandings(Array.isArray(items) ? items : []);
   }
 
   async healthCheck(): Promise<{ isHealthy: boolean; rateLimitRemaining: number | null }> {
@@ -967,14 +999,9 @@ export class ApiFootballProvider implements DataProvider {
           signal: controller.signal,
         });
 
-        const remainingHeader =
-          response.headers.get('x-ratelimit-requests-remaining') ??
-          response.headers.get('x-ratelimit-remaining');
-        if (remainingHeader !== null) {
-          const parsedRemaining = Number.parseInt(remainingHeader, 10);
-          if (Number.isFinite(parsedRemaining)) {
-            this.rateLimiter.recordUpstreamRemaining(parsedRemaining);
-          }
+        const parsedRemaining = parseRateLimitRemainingHeader(response.headers);
+        if (parsedRemaining !== null) {
+          this.rateLimiter.recordUpstreamRemaining(parsedRemaining);
         }
 
         if (response.status === 429) {
@@ -994,7 +1021,11 @@ export class ApiFootballProvider implements DataProvider {
           throw err;
         }
 
-        const json = (await response.json()) as ApiFootballEnvelope<T>;
+        const parsed: unknown = await response.json();
+        if (!parsed || typeof parsed !== 'object') {
+          throw new Error(`[ApiFootball] Invalid JSON payload from ${path}`);
+        }
+        const json = parsed as ApiFootballEnvelope<T>;
         const apiError = hasApiErrors(json.errors);
         if (apiError) {
           const lower = apiError.toLowerCase();
@@ -1010,7 +1041,10 @@ export class ApiFootballProvider implements DataProvider {
         if (err instanceof NonRetryableProviderError || attempt >= this.config.maxRetries) {
           throw lastError;
         }
-        const delayMs = this.config.retryBaseDelayMs * Math.pow(2, attempt);
+        const delayMs = Math.min(
+          MAX_API_FOOTBALL_RETRY_DELAY_MS,
+          this.config.retryBaseDelayMs * Math.pow(2, attempt),
+        );
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       } finally {
         clearTimeout(timeoutHandle);
