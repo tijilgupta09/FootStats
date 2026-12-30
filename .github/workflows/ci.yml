@@ -41,8 +41,8 @@ jobs:
           pnpm exec tsc --noEmit -p apps/api-gateway/tsconfig.json
           pnpm --filter @footstats/web run typecheck
 
-      - name: Run API-Football provider unit tests
-        run: pnpm --filter @footstats/api-gateway exec tsx --test src/ingestion/api-football.provider.test.ts
+      - name: Run provider unit tests
+        run: pnpm --filter @footstats/api-gateway exec tsx --test src/ingestion/api-football.provider.test.ts src/ingestion/goal-api.provider.test.ts
 
       - name: Build api-gateway and web
         env:

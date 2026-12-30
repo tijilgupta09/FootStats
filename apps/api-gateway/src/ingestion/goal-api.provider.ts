@@ -34,6 +34,17 @@ import type {
 
 export const DEFAULT_GOAL_API_BASE_URL = 'https://api.goalapi.com/v1';
 export const DEFAULT_GOAL_API_AUTH_HEADER = 'x-api-key';
+export const MIN_GOAL_API_TIMEOUT_MS = 1;
+export const MAX_GOAL_API_TIMEOUT_MS = 30_000;
+export const MAX_GOAL_API_RETRIES = 5;
+export const MAX_GOAL_API_RETRY_BASE_DELAY_MS = 5_000;
+export const MAX_GOAL_API_RETRY_DELAY_MS = 15_000;
+
+export function isGoalApiEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const enabled = (env['GOAL_API_ENABLED'] ?? '').trim().toLowerCase() === 'true';
+  const apiKey = (env['GOAL_API_KEY'] ?? '').trim();
+  return enabled && apiKey.length > 0;
+}
 
 export const DEFAULT_GOAL_API_COMPETITIONS: readonly string[] = [
   'PL',
@@ -567,8 +578,8 @@ export function mapGoalApiMatchToRawMatch(
 
       const rawEvent: RawMatchEvent = {
         eventType: mappedType,
-        minute: parseOptionalInt(ev['minute']) ?? 0,
-        addedTime: parseOptionalInt(ev['addedTime']) ?? 0,
+        minute: Math.max(0, parseOptionalInt(ev['minute']) ?? 0),
+        addedTime: Math.max(0, parseOptionalInt(ev['addedTime']) ?? 0),
         playerName: toTrimmedString(ev['playerName']),
         relatedPlayerName: toTrimmedString(ev['relatedPlayerName']),
         teamSide,
@@ -597,15 +608,15 @@ export function mapGoalApiMatchToRawMatch(
       typeof rawItem['status'] === 'string' ? rawItem['status'] : undefined,
     ),
     minute: parseOptionalInt(rawItem['minute']) ?? null,
-    addedTime: parseOptionalInt(rawItem['addedTime']) ?? 0,
+    addedTime: Math.max(0, parseOptionalInt(rawItem['addedTime']) ?? 0),
     homeTeamProvId: homeTeamIdStr,
     homeTeamName: (homeTeamRec ? toTrimmedString(homeTeamRec['name']) : null) ?? 'Unknown',
     awayTeamProvId: awayTeamRec ? toIdString(awayTeamRec['id']) : '',
     awayTeamName: (awayTeamRec ? toTrimmedString(awayTeamRec['name']) : null) ?? 'Unknown',
     competitionProvId: compRec ? toIdString(compRec['id']) : '',
     competitionName: (compRec ? toTrimmedString(compRec['name']) : null) ?? 'Unknown',
-    homeScore: (scoreRec ? parseOptionalInt(scoreRec['home']) : undefined) ?? 0,
-    awayScore: (scoreRec ? parseOptionalInt(scoreRec['away']) : undefined) ?? 0,
+    homeScore: Math.max(0, (scoreRec ? parseOptionalInt(scoreRec['home']) : undefined) ?? 0),
+    awayScore: Math.max(0, (scoreRec ? parseOptionalInt(scoreRec['away']) : undefined) ?? 0),
     homeHtScore: (htRec ? parseOptionalInt(htRec['home']) : undefined) ?? null,
     awayHtScore: (htRec ? parseOptionalInt(htRec['away']) : undefined) ?? null,
     kickoffAt: toTrimmedString(rawItem['kickoffAt']) ?? '',
@@ -739,6 +750,11 @@ function parseNonNegativeIntEnv(raw: string | undefined, fallback: number): numb
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
+function clampInt(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(value)));
+}
+
 function extractEnvelopeError(error: unknown): string | null {
   if (!error) return null;
   if (typeof error === 'string') {
@@ -829,13 +845,25 @@ export class GoalApiProvider implements DataProvider {
         options.requestsPerMinute ?? parsePositiveIntEnv(process.env['GOAL_API_RPM'], 30),
       dailyQuota:
         options.dailyQuota ?? parsePositiveIntEnv(process.env['GOAL_API_DAILY_LIMIT'], 100),
-      requestTimeoutMs:
+      requestTimeoutMs: clampInt(
         options.requestTimeoutMs ?? parsePositiveIntEnv(process.env['GOAL_API_TIMEOUT_MS'], 8_000),
-      maxRetries:
+        MIN_GOAL_API_TIMEOUT_MS,
+        MAX_GOAL_API_TIMEOUT_MS,
+        8_000,
+      ),
+      maxRetries: clampInt(
         options.maxRetries ?? parseNonNegativeIntEnv(process.env['GOAL_API_MAX_RETRIES'], 2),
-      retryBaseDelayMs:
+        0,
+        MAX_GOAL_API_RETRIES,
+        2,
+      ),
+      retryBaseDelayMs: clampInt(
         options.retryBaseDelayMs ??
-        parseNonNegativeIntEnv(process.env['GOAL_API_RETRY_BASE_DELAY_MS'], 250),
+          parseNonNegativeIntEnv(process.env['GOAL_API_RETRY_BASE_DELAY_MS'], 250),
+        0,
+        MAX_GOAL_API_RETRY_BASE_DELAY_MS,
+        250,
+      ),
       cacheTtlSeconds: {
         live: options.cacheTtlSeconds?.live ?? 15,
         fixtures: options.cacheTtlSeconds?.fixtures ?? 300,
@@ -1124,8 +1152,9 @@ export class GoalApiProvider implements DataProvider {
         });
 
         const remainingHeader =
-          response.headers.get('x-ratelimit-remaining') ??
-          response.headers.get('x-ratelimit-requests-remaining');
+          response.headers?.get('x-ratelimit-remaining') ??
+          response.headers?.get('x-ratelimit-requests-remaining') ??
+          null;
         if (remainingHeader !== null) {
           const parsedRemaining = Number.parseInt(remainingHeader, 10);
           if (Number.isFinite(parsedRemaining) && parsedRemaining >= 0) {
@@ -1196,7 +1225,10 @@ export class GoalApiProvider implements DataProvider {
           throw lastError;
         }
 
-        const delayMs = this.config.retryBaseDelayMs * Math.pow(2, attempt);
+        const delayMs = Math.min(
+          MAX_GOAL_API_RETRY_DELAY_MS,
+          this.config.retryBaseDelayMs * Math.pow(2, attempt),
+        );
         await this.config.sleepFn(delayMs);
       } finally {
         clearTimeout(timeoutHandle);
