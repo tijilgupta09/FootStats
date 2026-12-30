@@ -121,6 +121,18 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       DATA_PROVIDER: ${DATA_PROVIDER:-mock}
       API_FOOTBALL_KEY: ${API_FOOTBALL_KEY:-}
+      GOAL_API_ENABLED: ${GOAL_API_ENABLED:-false}
+      GOAL_API_KEY: ${GOAL_API_KEY:-}
+      GOAL_API_BASE_URL: ${GOAL_API_BASE_URL:-https://api.goal-api.com/v1}
+      SPORTMONKS_API_KEY: ${SPORTMONKS_API_KEY:-}
+      FOOTBALL_DATA_ORG_KEY: ${FOOTBALL_DATA_ORG_KEY:-}
+      GUARDIAN_API_KEY: ${GUARDIAN_API_KEY:-}
+      THE_ODDS_API_KEY: ${THE_ODDS_API_KEY:-}
+      THESPORTSDB_API_KEY: ${THESPORTSDB_API_KEY:-123}
+      WEB_PUSH_ENABLED: ${WEB_PUSH_ENABLED:-false}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:your_email@example.com}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       postgres:

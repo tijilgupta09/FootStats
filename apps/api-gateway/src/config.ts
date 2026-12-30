@@ -2,7 +2,22 @@
 // FootStats — API Gateway Configuration
 // ═══════════════════════════════════════════════════════════════
 
-import 'dotenv/config';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+const configDir = dirname(fileURLToPath(import.meta.url));
+const rootEnvPath = resolve(configDir, '../../../.env');
+const cwdEnvPath = resolve(process.cwd(), '.env');
+
+if (existsSync(rootEnvPath)) {
+  dotenv.config({ path: rootEnvPath });
+} else if (existsSync(cwdEnvPath)) {
+  dotenv.config({ path: cwdEnvPath });
+} else {
+  dotenv.config();
+}
 
 export const config = {
   server: {
@@ -38,6 +53,26 @@ export const config = {
   meilisearch: {
     host: process.env['MEILISEARCH_HOST'] ?? 'http://localhost:7700',
     apiKey: process.env['MEILISEARCH_API_KEY'] ?? 'footstats_master_key',
+  },
+
+  providers: {
+    dataProvider: (process.env['DATA_PROVIDER'] ?? 'auto').trim() || 'auto',
+    apiFootballKey: (process.env['API_FOOTBALL_KEY'] ?? '').trim(),
+    goalApiEnabled: (process.env['GOAL_API_ENABLED'] ?? 'false').trim().toLowerCase() === 'true',
+    goalApiKey: (process.env['GOAL_API_KEY'] ?? '').trim(),
+    goalApiBaseUrl: (process.env['GOAL_API_BASE_URL'] ?? 'https://api.goal-api.com/v1').trim() || 'https://api.goal-api.com/v1',
+    sportmonksApiKey: (process.env['SPORTMONKS_API_KEY'] ?? '').trim(),
+    footballDataOrgKey: (process.env['FOOTBALL_DATA_ORG_KEY'] ?? '').trim(),
+    guardianApiKey: (process.env['GUARDIAN_API_KEY'] ?? '').trim(),
+    theOddsApiKey: (process.env['THE_ODDS_API_KEY'] ?? '').trim(),
+    theSportsDbApiKey: (process.env['THESPORTSDB_API_KEY'] ?? '123').trim() || '123',
+  },
+
+  webPush: {
+    enabled: (process.env['WEB_PUSH_ENABLED'] ?? 'false').trim().toLowerCase() === 'true',
+    vapidPublicKey: (process.env['VAPID_PUBLIC_KEY'] ?? '').trim(),
+    vapidPrivateKey: (process.env['VAPID_PRIVATE_KEY'] ?? '').trim(),
+    vapidSubject: (process.env['VAPID_SUBJECT'] ?? 'mailto:your_email@example.com').trim(),
   },
 
   cache: {

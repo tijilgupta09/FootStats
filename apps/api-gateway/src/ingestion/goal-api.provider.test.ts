@@ -7,8 +7,12 @@ import assert from 'node:assert/strict';
 import { MatchStatus, EventType } from '@footstats/shared-types';
 import {
   DEFAULT_GOAL_API_AUTH_HEADER,
+  DEFAULT_GOAL_API_AUTH_SCHEME,
   DEFAULT_GOAL_API_BASE_URL,
+  GOAL_API_ROUTES,
   GoalApiProvider,
+  expandDateRange,
+  extractGoalApiEnvelopeError,
   mapGoalApiStatus,
   mapGoalApiEventType,
   mapGoalApiStats,
@@ -234,6 +238,96 @@ describe('Goal API Mapping Helpers', () => {
     assert.equal(rows[1]?.form, 'W-D-W-W-W');
   });
 
+  it('maps Goal API v1 flat fixture fields and disruption statuses cleanly', () => {
+    assert.equal(mapGoalApiStatus('NOT_STARTED'), MatchStatus.SCHEDULED);
+    assert.equal(mapGoalApiStatus('IN_PLAY'), MatchStatus.FIRST_HALF);
+    assert.equal(mapGoalApiStatus('HALF_TIME'), MatchStatus.HALFTIME);
+    assert.equal(mapGoalApiStatus('EXTRA_TIME'), MatchStatus.EXTRA_TIME_FIRST_HALF);
+    assert.equal(mapGoalApiStatus('FULL_TIME'), MatchStatus.FULL_TIME);
+
+    const flatLive = mapGoalApiMatchToRawMatch({
+      id: 'cmt71pvtxsiy6t107s1ju9c92',
+      matchStatus: 'LIVE',
+      matchPeriod: 'SECOND_HALF',
+      matchElapsed: 67,
+      matchExtra: 2,
+      kickoffUtc: '2026-09-11T17:30:00.000Z',
+      homeTeamId: 'team-h1',
+      homeTeamName: 'Rapperswil-Jona',
+      homeTeamScore: '1',
+      awayTeamId: 'team-a1',
+      awayTeamName: 'Yverdon Sport',
+      awayTeamScore: '2',
+      leagueId: 'lg-ch',
+      leagueCode: 'CH',
+      leagueName: 'Challenge League',
+      countryName: 'Switzerland',
+    });
+
+    assert.equal(flatLive.providerId, 'cmt71pvtxsiy6t107s1ju9c92');
+    assert.equal(flatLive.status, MatchStatus.SECOND_HALF);
+    assert.equal(flatLive.minute, 67);
+    assert.equal(flatLive.addedTime, 2);
+    assert.equal(flatLive.kickoffAt, '2026-09-11T17:30:00.000Z');
+    assert.equal(flatLive.homeTeamProvId, 'team-h1');
+    assert.equal(flatLive.homeTeamName, 'Rapperswil-Jona');
+    assert.equal(flatLive.homeScore, 1);
+    assert.equal(flatLive.awayTeamProvId, 'team-a1');
+    assert.equal(flatLive.awayTeamName, 'Yverdon Sport');
+    assert.equal(flatLive.awayScore, 2);
+    assert.equal(flatLive.competitionProvId, 'lg-ch');
+    assert.equal(flatLive.competitionName, 'Challenge League');
+
+    const flatHalftime = mapGoalApiMatchToRawMatch({
+      id: 'flat-ht-1',
+      matchStatus: 'LIVE',
+      matchPeriod: 'HALF_TIME',
+      matchMinute: 45,
+      homeTeamName: 'Home FC',
+      awayTeamName: 'Away FC',
+      leagueName: 'Premier League',
+    });
+    assert.equal(flatHalftime.status, MatchStatus.HALFTIME);
+    assert.equal(flatHalftime.minute, 45);
+
+    const flatPostponed = mapGoalApiMatchToRawMatch({
+      id: 'flat-pst-1',
+      matchStatus: 'POSTPONED',
+      matchPeriod: 'NOT_STARTED',
+      homeTeamName: 'Home FC',
+      awayTeamName: 'Away FC',
+      leagueName: 'Premier League',
+    });
+    assert.equal(flatPostponed.status, MatchStatus.POSTPONED);
+
+    const flatFixture = mapGoalApiMatchToRawFixture({
+      id: 'flat-fix-1',
+      kickoffUtc: '2026-12-14T20:00:00.000Z',
+      homeTeamId: 'h-1',
+      homeTeamName: 'Arsenal',
+      awayTeamId: 'a-1',
+      awayTeamName: 'Chelsea',
+      leagueId: 'PL',
+      leagueName: 'Premier League',
+      roundName: 'Matchday 17',
+      venueName: 'Emirates Stadium',
+    });
+    assert.equal(flatFixture.homeTeamName, 'Arsenal');
+    assert.equal(flatFixture.awayTeamName, 'Chelsea');
+    assert.equal(flatFixture.competitionName, 'Premier League');
+    assert.equal(flatFixture.kickoffAt, '2026-12-14T20:00:00.000Z');
+    assert.equal(flatFixture.matchday, 17);
+    assert.equal(flatFixture.venueName, 'Emirates Stadium');
+
+    assert.deepEqual(expandDateRange('2026-12-14', '2026-12-16'), [
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+    ]);
+    assert.deepEqual(expandDateRange('2026-12-16', '2026-12-14'), []);
+    assert.deepEqual(expandDateRange('not-a-date', '2026-12-14'), []);
+  });
+
   it('defensively normalizes missing, null, and malformed optional upstream fields without throwing', () => {
     assert.equal(mapGoalApiStatus(123 as unknown as string), MatchStatus.SCHEDULED);
     assert.equal(mapGoalApiEventType(null, 456 as unknown as string), null);
@@ -353,7 +447,7 @@ describe('Goal API Mapping Helpers', () => {
 });
 
 describe('GoalApiProvider', () => {
-  it('sends default x-api-key header, filters competitions, and serves fresh cache hits', async () => {
+  it('sends default Authorization Bearer header, filters competitions, and serves fresh cache hits', async () => {
     let now = 1_700_000_000_000;
     let fetchCalls = 0;
     let capturedHeaders: Headers | undefined;
@@ -387,7 +481,9 @@ describe('GoalApiProvider', () => {
     assert.equal(first[0]?.providerId, 'goal-1001');
     assert.equal(fetchCalls, 1);
     assert.ok(capturedHeaders);
-    assert.equal(capturedHeaders.get('x-api-key'), 'goal-secret-key');
+    assert.equal(DEFAULT_GOAL_API_AUTH_SCHEME, 'bearer');
+    assert.equal(capturedHeaders.get('authorization'), 'Bearer goal-secret-key');
+    assert.equal(capturedHeaders.get('x-api-key'), null);
 
     now += 5_000;
     const second = await provider.fetchLiveMatches();
@@ -395,12 +491,12 @@ describe('GoalApiProvider', () => {
     assert.equal(fetchCalls, 1);
   });
 
-  it('sends Authorization Bearer header when authScheme is bearer', async () => {
+  it('sends custom API key header when authScheme is header', async () => {
     let capturedHeaders: Headers | undefined;
 
     const provider = new GoalApiProvider({
-      apiKey: 'bearer-token-abc',
-      authScheme: 'bearer',
+      apiKey: 'custom-header-key',
+      authScheme: 'header',
       competitionIds: ['PL'],
       redisClient: null,
       fetchFn: async (_input, init) => {
@@ -411,8 +507,8 @@ describe('GoalApiProvider', () => {
 
     await provider.fetchLiveMatches();
     assert.ok(capturedHeaders);
-    assert.equal(capturedHeaders.get('authorization'), 'Bearer bearer-token-abc');
-    assert.equal(capturedHeaders.get('x-api-key'), null);
+    assert.equal(capturedHeaders.get('x-api-key'), 'custom-header-key');
+    assert.equal(capturedHeaders.get('authorization'), null);
   });
 
   it('retries transient HTTP 500/503 responses with exponential backoff and succeeds', async () => {
@@ -529,24 +625,33 @@ describe('GoalApiProvider', () => {
     assert.equal(staleFrom429[0]?.providerId, 'goal-1001');
   });
 
-  it('aggregates fixtures across competitions, isolates single failure, and fetches standings', async () => {
-    let requestedStandingsUrl = '';
+  it('fetches fixtures by date with single-date isolation, filters competitions, and fetches standings', async () => {
+    const requestedUrls: string[] = [];
     const provider = new GoalApiProvider({
       apiKey: 'goal-key',
-      competitionIds: ['PL', 'LL'],
+      competitionIds: ['PL'],
       season: 2026,
       maxRetries: 0,
       redisClient: null,
       fetchFn: async (input) => {
         const url = String(input);
-        if (url.includes('competition=PL')) {
-          return createJsonResponse({ data: [createSampleGoalApiMatch()] });
+        requestedUrls.push(url);
+        if (url.includes('/fixtures/date/2026-12-14')) {
+          return createJsonResponse({
+            success: true,
+            data: [
+              createSampleGoalApiMatch(),
+              createSampleGoalApiMatch({
+                id: 'goal-other',
+                competition: { id: 'comp-other', code: 'OTH', name: 'Other League' },
+              }),
+            ],
+          });
         }
-        if (url.includes('competition=LL')) {
+        if (url.includes('/fixtures/date/2026-12-15')) {
           return createJsonResponse({ error: 'Upstream unavailable' }, 500);
         }
-        if (url.includes('/standings')) {
-          requestedStandingsUrl = url;
+        if (url.includes('/standings/PL')) {
           return createJsonResponse({
             data: [
               {
@@ -568,22 +673,121 @@ describe('GoalApiProvider', () => {
       },
     });
 
-    const fixtures = await provider.fetchFixtures('2026-12-14', '2026-12-20');
+    const fixtures = await provider.fetchFixtures('2026-12-14', '2026-12-15');
+    assert.ok(requestedUrls.some((u) => u.endsWith('/fixtures/date/2026-12-14')));
+    assert.ok(requestedUrls.some((u) => u.endsWith('/fixtures/date/2026-12-15')));
     assert.equal(fixtures.length, 1);
     assert.equal(fixtures[0]?.providerId, 'goal-1001');
 
     const standings = await provider.fetchStandings('PL');
-    assert.ok(requestedStandingsUrl.includes('/competitions/PL/standings?season=2026'));
+    assert.ok(requestedUrls.some((u) => u.includes('/standings/PL?season=2026')));
     assert.equal(standings.length, 1);
     assert.equal(standings[0]?.teamProvId, 'ars-1');
   });
 
-  it('reports healthCheck status accurately', async () => {
+  it('calls official v1 fixture subresources, leagues, teams, players, and news routes', async () => {
+    const requestedUrls: string[] = [];
+    const provider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      maxRetries: 0,
+      redisClient: null,
+      fetchFn: async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.endsWith('/fixtures/fx-1/events')) {
+          return createJsonResponse({
+            success: true,
+            data: [{ type: 'goal', minute: 12, playerName: 'B. Saka', teamSide: 'home' }],
+          });
+        }
+        if (url.endsWith('/fixtures/fx-1/lineups')) {
+          return createJsonResponse({
+            success: true,
+            data: { home: { formation: '4-3-3', starters: [{ name: 'D. Raya', number: 22, position: 'GK' }] } },
+          });
+        }
+        if (url.endsWith('/fixtures/fx-1/predictions')) {
+          return createJsonResponse({
+            success: true,
+            data: { homeWin: 0.55, draw: 0.25, awayWin: 0.2 },
+          });
+        }
+        if (url.endsWith('/leagues')) {
+          return createJsonResponse({ success: true, data: [{ id: 'PL', name: 'Premier League' }] });
+        }
+        if (url.includes('/teams')) {
+          return createJsonResponse({ success: true, data: [{ id: 'ars-1', name: 'Arsenal' }] });
+        }
+        if (url.includes('/players')) {
+          return createJsonResponse({ success: true, data: [{ id: 'p-1', name: 'B. Saka' }] });
+        }
+        if (url.endsWith('/news')) {
+          return createJsonResponse({ success: true, data: [{ id: 'n-1', title: 'Match Report' }] });
+        }
+        return createJsonResponse({ success: true, data: [] });
+      },
+    });
+
+    const events = await provider.fetchFixtureEvents('fx-1');
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.eventType, EventType.GOAL);
+
+    const lineups = await provider.fetchFixtureLineups('fx-1');
+    assert.equal(lineups?.home.formation, '4-3-3');
+
+    const predictions = await provider.fetchFixturePredictions('fx-1');
+    assert.equal(predictions?.['homeWin'], 0.55);
+
+    const leagues = await provider.fetchLeagues();
+    assert.equal(leagues[0]?.id, 'PL');
+
+    const teams = await provider.fetchTeams('PL');
+    assert.equal(teams[0]?.name, 'Arsenal');
+
+    const players = await provider.fetchPlayers('ars-1');
+    assert.equal(players[0]?.['name'], 'B. Saka');
+
+    const news = await provider.fetchNews();
+    assert.equal(news[0]?.['title'], 'Match Report');
+
+    assert.deepEqual(requestedUrls, [
+      `${DEFAULT_GOAL_API_BASE_URL}${GOAL_API_ROUTES.fixtureEvents('fx-1')}`,
+      `${DEFAULT_GOAL_API_BASE_URL}${GOAL_API_ROUTES.fixtureLineups('fx-1')}`,
+      `${DEFAULT_GOAL_API_BASE_URL}${GOAL_API_ROUTES.fixturePredictions('fx-1')}`,
+      `${DEFAULT_GOAL_API_BASE_URL}${GOAL_API_ROUTES.leagues}`,
+      `${DEFAULT_GOAL_API_BASE_URL}${GOAL_API_ROUTES.teams}?leagueId=PL`,
+      `${DEFAULT_GOAL_API_BASE_URL}${GOAL_API_ROUTES.players}?teamId=ars-1`,
+      `${DEFAULT_GOAL_API_BASE_URL}${GOAL_API_ROUTES.news}`,
+    ]);
+  });
+
+  it('reports healthCheck status accurately via /leagues', async () => {
     const unconfigured = new GoalApiProvider({ apiKey: '', redisClient: null });
     assert.deepEqual(await unconfigured.healthCheck(), {
       isHealthy: false,
       rateLimitRemaining: 0,
     });
+
+    let arrayHealthUrl = '';
+    const healthyArray = new GoalApiProvider({
+      apiKey: 'valid-key',
+      redisClient: null,
+      fetchFn: async (input) => {
+        arrayHealthUrl = String(input);
+        return createJsonResponse(
+          {
+            success: true,
+            data: [{ id: 'pl', name: 'Premier League' }],
+          },
+          200,
+          { 'ratelimit-remaining': '42' },
+        );
+      },
+    });
+    const arrayHealth = await healthyArray.healthCheck();
+    assert.equal(arrayHealthUrl, `${DEFAULT_GOAL_API_BASE_URL}/leagues`);
+    assert.equal(arrayHealth.isHealthy, true);
+    assert.equal(arrayHealth.rateLimitRemaining, 42);
 
     const healthy = new GoalApiProvider({
       apiKey: 'valid-key',
@@ -679,6 +883,8 @@ describe('GoalApiProvider', () => {
   });
 
   it('normalizes blank or trailing-slash baseUrl and authHeader config to defaults', async () => {
+    assert.equal(DEFAULT_GOAL_API_BASE_URL, 'https://api.goal-api.com/v1');
+
     const requestedUrls: string[] = [];
     const seenHeaders: Headers[] = [];
 
@@ -695,11 +901,29 @@ describe('GoalApiProvider', () => {
       },
     });
     await defaultFallbackProvider.fetchLiveMatches();
-    assert.equal(requestedUrls[0], `${DEFAULT_GOAL_API_BASE_URL}/matches/live`);
-    assert.equal(seenHeaders[0]?.get(DEFAULT_GOAL_API_AUTH_HEADER), 'goal-key');
+    assert.equal(requestedUrls[0], `${DEFAULT_GOAL_API_BASE_URL}/fixtures/live`);
+    assert.equal(seenHeaders[0]?.get('authorization'), 'Bearer goal-key');
+
+    const defaultHeaderModeProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      authScheme: 'header',
+      baseUrl: '   ',
+      authHeader: '   ',
+      competitionIds: ['PL'],
+      redisClient: null,
+      fetchFn: async (input, init) => {
+        requestedUrls.push(String(input));
+        seenHeaders.push(new Headers(init?.headers));
+        return createJsonResponse({ data: [] });
+      },
+    });
+    await defaultHeaderModeProvider.fetchLiveMatches();
+    assert.equal(requestedUrls[1], `${DEFAULT_GOAL_API_BASE_URL}/fixtures/live`);
+    assert.equal(seenHeaders[1]?.get(DEFAULT_GOAL_API_AUTH_HEADER), 'goal-key');
 
     const trimmedCustomProvider = new GoalApiProvider({
       apiKey: 'goal-key',
+      authScheme: 'header',
       baseUrl: '  https://custom.goal.example/v2///  ',
       authHeader: ' x-goal-token ',
       competitionIds: ['PL'],
@@ -711,8 +935,8 @@ describe('GoalApiProvider', () => {
       },
     });
     await trimmedCustomProvider.fetchLiveMatches();
-    assert.equal(requestedUrls[1], 'https://custom.goal.example/v2/matches/live');
-    assert.equal(seenHeaders[1]?.get('x-goal-token'), 'goal-key');
+    assert.equal(requestedUrls[2], 'https://custom.goal.example/v2/fixtures/live');
+    assert.equal(seenHeaders[2]?.get('x-goal-token'), 'goal-key');
   });
 
   it('uses Redis two-tier cache and SlidingWindowRateLimiter quota enforcement', async () => {
@@ -792,6 +1016,188 @@ describe('GoalApiProvider', () => {
     await noStaleLimiter.fetchLiveMatches();
     now += 2_000;
     await assert.rejects(() => noStaleLimiter.fetchLiveMatches(), /rate limit exceeded/i);
+  });
+
+  it('extracts observed Goal API error envelopes while preserving legacy { error } handling', () => {
+    const structured = extractGoalApiEnvelopeError({
+      success: false,
+      message: 'Route not found',
+      code: 'ROUTE_NOT_FOUND',
+      category: 'routing',
+      details: { path: '/v1/fixtures/live' },
+      correlationId: 'corr-123',
+      timestamp: '2026-12-30T12:00:00Z',
+    });
+    assert.ok(structured);
+    assert.match(structured, /ROUTE_NOT_FOUND/);
+    assert.match(structured, /\[routing\]/);
+    assert.match(structured, /Route not found/);
+    assert.match(structured, /corr-123/);
+    assert.match(structured, /\/v1\/fixtures\/live/);
+
+    assert.equal(extractGoalApiEnvelopeError({ success: false }), 'Unknown Goal API error');
+    assert.equal(extractGoalApiEnvelopeError({ success: true, data: [] }), null);
+    assert.equal(extractGoalApiEnvelopeError({ data: [], error: {} }), null);
+    assert.equal(
+      extractGoalApiEnvelopeError({ data: [], error: { code: 'BAD', message: 'Boom' } }),
+      'BAD: Boom',
+    );
+    assert.equal(
+      extractGoalApiEnvelopeError({ data: [], errors: ['err-a', 'err-b'] }),
+      'err-a; err-b',
+    );
+  });
+
+  it('surfaces HTTP 404 observed error envelope without retrying and keeps healthCheck non-throwing', async () => {
+    let calls = 0;
+    const provider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      maxRetries: 2,
+      redisClient: null,
+      sleepFn: async () => {},
+      fetchFn: async () => {
+        calls++;
+        return createJsonResponse(
+          {
+            success: false,
+            message: 'Route not found',
+            code: 'ROUTE_NOT_FOUND',
+            category: 'routing',
+            details: { path: '/v1/fixtures/live' },
+            correlationId: 'corr-404',
+            timestamp: '2026-12-30T12:00:00Z',
+          },
+          404,
+        );
+      },
+    });
+
+    await assert.rejects(
+      () => provider.fetchLiveMatches(),
+      (err: unknown) => {
+        const msg = (err as Error).message;
+        assert.match(msg, /HTTP 404/);
+        assert.match(msg, /ROUTE_NOT_FOUND/);
+        assert.match(msg, /Route not found/);
+        assert.match(msg, /corr-404/);
+        return true;
+      },
+    );
+    assert.equal(calls, 1);
+
+    const health = await provider.healthCheck();
+    assert.equal(health.isHealthy, false);
+    assert.equal(calls, 2);
+  });
+
+  it('treats HTTP 200 { success: false } envelopes as errors, skips caching, falls back to stale, and exhausts quota', async () => {
+    let now = 1_700_000_000_000;
+    let call = 0;
+
+    const coldProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      maxRetries: 0,
+      redisClient: null,
+      nowFn: () => now,
+      fetchFn: async () => {
+        call++;
+        return createJsonResponse({
+          success: false,
+          message: 'Daily quota reached',
+          code: 'QUOTA_EXCEEDED',
+          category: 'rate_limit',
+          details: null,
+          correlationId: 'corr-200',
+          timestamp: '2026-12-30T12:00:00Z',
+        });
+      },
+    });
+
+    await assert.rejects(
+      () => coldProvider.fetchLiveMatches(),
+      /QUOTA_EXCEEDED.*Daily quota reached.*corr-200/,
+    );
+    assert.equal(call, 1);
+
+    // Rate limiter must be marked exhausted by quota/rate/limit message
+    const healthAfterQuota = await coldProvider.healthCheck();
+    assert.equal(healthAfterQuota.isHealthy, false);
+    assert.equal(healthAfterQuota.rateLimitRemaining, 0);
+    assert.equal(call, 1);
+
+    // Warm cache falls back to stale instead of caching { success: false } as empty data
+    let warmCall = 0;
+    const warmProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      maxRetries: 0,
+      redisClient: null,
+      nowFn: () => now,
+      cacheTtlSeconds: { live: 5, staleFallback: 3600 },
+      fetchFn: async () => {
+        warmCall++;
+        if (warmCall === 1) {
+          return createJsonResponse({
+            success: true,
+            data: [createSampleGoalApiMatch({ id: 'ok-1' })],
+          });
+        }
+        return createJsonResponse({
+          success: false,
+          message: 'Temporary failure',
+          code: 'UPSTREAM_ERR',
+          category: 'server',
+          details: null,
+          correlationId: 'corr-warm',
+          timestamp: '2026-12-30T12:00:00Z',
+        });
+      },
+    });
+
+    const initial = await warmProvider.fetchLiveMatches();
+    assert.equal(initial.length, 1);
+    assert.equal(initial[0]?.providerId, 'ok-1');
+
+    now += 10_000;
+    const stale = await warmProvider.fetchLiveMatches();
+    assert.equal(stale.length, 1);
+    assert.equal(stale[0]?.providerId, 'ok-1');
+    assert.equal(warmCall, 2);
+  });
+
+  it('handles non-JSON HTML error bodies cleanly without crashing and accepts { success: true, data }', async () => {
+    let calls = 0;
+    const htmlProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      maxRetries: 0,
+      redisClient: null,
+      fetchFn: async () => {
+        calls++;
+        const status = calls === 1 ? 404 : 500;
+        return new Response('<html><body>Error</body></html>', {
+          status,
+          headers: { 'content-type': 'text/html' },
+        });
+      },
+    });
+
+    await assert.rejects(() => htmlProvider.fetchLiveMatches(), /HTTP 404 from \/fixtures\/live$/);
+    await assert.rejects(() => htmlProvider.fetchLiveMatches(), /HTTP 500 from \/fixtures\/live$/);
+
+    const okProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      redisClient: null,
+      fetchFn: async () =>
+        createJsonResponse({
+          success: true,
+          data: [createSampleGoalApiMatch({ id: 'succ-1' })],
+        }),
+    });
+    const matches = await okProvider.fetchLiveMatches();
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0]?.providerId, 'succ-1');
   });
 });
 

@@ -295,14 +295,30 @@ export class SlidingWindowRateLimiter {
     };
   }
 
-  recordUpstreamRemaining(remaining: number | null): void {
-    if (remaining !== null && Number.isFinite(remaining)) {
-      this.upstreamRemaining = Math.max(0, Math.floor(remaining));
+  recordUpstreamRemaining(
+    remaining: number | null,
+    options?: { allowIncrease?: boolean },
+  ): void {
+    if (remaining === null || !Number.isFinite(remaining)) {
+      return;
     }
+    this.pruneAndRollDay(this.nowFn());
+    const normalized = Math.max(0, Math.floor(remaining));
+    if (options?.allowIncrease === false && this.upstreamRemaining !== null) {
+      this.upstreamRemaining = Math.min(this.upstreamRemaining, normalized);
+      return;
+    }
+    this.upstreamRemaining = normalized;
   }
 
   markExhausted(): void {
+    this.pruneAndRollDay(this.nowFn());
     this.upstreamRemaining = 0;
+  }
+
+  getUpstreamRemaining(): number | null {
+    this.pruneAndRollDay(this.nowFn());
+    return this.upstreamRemaining;
   }
 
   getRemaining(): number {
@@ -669,9 +685,15 @@ function normalizeApiFootballBaseUrl(raw: string | undefined): string {
   return stripped.length > 0 ? stripped : DEFAULT_API_FOOTBALL_BASE_URL;
 }
 
-function parseRateLimitRemainingHeader(headers: Headers | undefined): number | null {
+function parseRateLimitRemainingHeader(
+  headers: Headers | undefined,
+  options?: { dailyHeaderOnly?: boolean },
+): number | null {
   if (!headers) return null;
-  for (const name of ['x-ratelimit-requests-remaining', 'x-ratelimit-remaining']) {
+  const headerNames = options?.dailyHeaderOnly
+    ? ['x-ratelimit-requests-remaining']
+    : ['x-ratelimit-requests-remaining', 'x-ratelimit-remaining'];
+  for (const name of headerNames) {
     const raw = headers.get(name);
     if (raw === null) continue;
     const trimmed = raw.trim();
@@ -846,14 +868,16 @@ export class ApiFootballProvider implements DataProvider {
         '/status',
         'health:status',
         this.config.cacheTtlSeconds.health,
+        { allowUpstreamRemainingIncrease: false, dailyHeaderOnly: true },
       );
 
       const current = status.requests?.current;
       const limitDay = status.requests?.limit_day;
       if (typeof current === 'number' && typeof limitDay === 'number') {
-        const remaining = Math.max(0, limitDay - current);
-        this.rateLimiter.recordUpstreamRemaining(remaining);
-        return { isHealthy: true, rateLimitRemaining: remaining };
+        const reportedRemaining = Math.max(0, limitDay - current);
+        this.rateLimiter.recordUpstreamRemaining(reportedRemaining, { allowIncrease: false });
+        const effectiveRemaining = this.rateLimiter.getUpstreamRemaining() ?? reportedRemaining;
+        return { isHealthy: true, rateLimitRemaining: effectiveRemaining };
       }
 
       return { isHealthy: true, rateLimitRemaining: this.rateLimiter.getRemaining() };
@@ -940,6 +964,7 @@ export class ApiFootballProvider implements DataProvider {
     path: string,
     cacheKey: string,
     freshTtlSeconds: number,
+    options?: { allowUpstreamRemainingIncrease?: boolean; dailyHeaderOnly?: boolean },
   ): Promise<T> {
     const freshKey = `provider:api-football:fresh:${cacheKey}`;
     const staleKey = `provider:api-football:stale:${cacheKey}`;
@@ -964,7 +989,7 @@ export class ApiFootballProvider implements DataProvider {
     }
 
     try {
-      const data = await this.executeHttpWithRetries<T>(path);
+      const data = await this.executeHttpWithRetries<T>(path, options);
       await this.writeCache(freshKey, data, freshTtlSeconds);
       await this.writeCache(staleKey, data, this.config.cacheTtlSeconds.staleFallback);
       return data;
@@ -980,7 +1005,10 @@ export class ApiFootballProvider implements DataProvider {
     }
   }
 
-  private async executeHttpWithRetries<T>(path: string): Promise<T> {
+  private async executeHttpWithRetries<T>(
+    path: string,
+    options?: { allowUpstreamRemainingIncrease?: boolean; dailyHeaderOnly?: boolean },
+  ): Promise<T> {
     if (!this.config.apiKey) {
       throw new NonRetryableProviderError('[ApiFootball] API_FOOTBALL_KEY is not configured');
     }
@@ -999,9 +1027,13 @@ export class ApiFootballProvider implements DataProvider {
           signal: controller.signal,
         });
 
-        const parsedRemaining = parseRateLimitRemainingHeader(response.headers);
+        const parsedRemaining = parseRateLimitRemainingHeader(response.headers, {
+          dailyHeaderOnly: options?.dailyHeaderOnly,
+        });
         if (parsedRemaining !== null) {
-          this.rateLimiter.recordUpstreamRemaining(parsedRemaining);
+          this.rateLimiter.recordUpstreamRemaining(parsedRemaining, {
+            allowIncrease: options?.allowUpstreamRemainingIncrease ?? true,
+          });
         }
 
         if (response.status === 429) {
