@@ -21,6 +21,7 @@ import { useQuery } from '@tanstack/react-query';
 import { EventType } from '@footstats/shared-types';
 import {
   api,
+  DEMO_MODE,
   type PlayerProfileResponse,
   type TeamProfileResponse,
 } from '@/lib/api';
@@ -80,7 +81,12 @@ export default function PlayerProfilePage() {
   const params = useParams<{ id: string }>();
   const playerId = typeof params?.id === 'string' ? params.id : 'player-ars-saka';
 
-  const { data: playerData } = useQuery<{
+  const {
+    data: playerData,
+    isLoading: isPlayerLoading,
+    isError: isPlayerError,
+    refetch: refetchPlayer,
+  } = useQuery<{
     profile: PlayerProfileResponse;
     isDemo: boolean;
   }>({
@@ -89,32 +95,36 @@ export default function PlayerProfilePage() {
       try {
         const res = await api.teams.getPlayer(playerId);
         return { profile: res, isDemo: false };
-      } catch {
-        return { profile: getDemoPlayerProfile(playerId), isDemo: true };
+      } catch (err) {
+        if (DEMO_MODE) {
+          return { profile: getDemoPlayerProfile(playerId), isDemo: true };
+        }
+        throw err;
       }
     },
     staleTime: 60_000,
   });
 
-  const profile = playerData?.profile ?? getDemoPlayerProfile(playerId);
-  const { player, recentEvents } = profile;
+  const profile = playerData?.profile ?? (DEMO_MODE ? getDemoPlayerProfile(playerId) : null);
+  const player = profile?.player ?? null;
+  const recentEvents = useMemo(() => profile?.recentEvents ?? [], [profile?.recentEvents]);
 
   const { data: clubProfile } = useQuery<TeamProfileResponse | null>({
-    queryKey: ['team', player.currentTeamId, 'for-player'],
-    enabled: Boolean(player.currentTeamId),
+    queryKey: ['team', player?.currentTeamId, 'for-player'],
+    enabled: Boolean(player?.currentTeamId),
     queryFn: async () => {
-      if (!player.currentTeamId) return null;
+      if (!player?.currentTeamId) return null;
       try {
         return await api.teams.getProfile(player.currentTeamId);
       } catch {
-        return getDemoTeamProfile(player.currentTeamId);
+        return DEMO_MODE ? getDemoTeamProfile(player.currentTeamId) : null;
       }
     },
     staleTime: 60_000,
   });
 
-  const posGroup = getPosGroupLabel(player.position);
-  const age = calcAge(player.dateOfBirth);
+  const posGroup = getPosGroupLabel(player?.position ?? null);
+  const age = calcAge(player?.dateOfBirth ?? null);
 
   const { seasonStats, matchLog } = useMemo(() => {
     const eventsByMatch = new Map<string, typeof recentEvents>();
@@ -231,6 +241,41 @@ export default function PlayerProfilePage() {
       matchLog: sortedLog,
     };
   }, [recentEvents, clubProfile?.recentMatches, posGroup]);
+
+  if (!player) {
+    return (
+      <div className="space-y-4">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+          Matches
+        </Link>
+        <div
+          role={isPlayerError ? 'alert' : undefined}
+          className="stadium-surface flex flex-col items-center rounded-xl px-6 py-12 text-center"
+        >
+          <p className="text-sm font-semibold text-slate-200">
+            {isPlayerLoading
+              ? 'Loading player profile...'
+              : isPlayerError
+                ? 'Live feed unavailable — check API Gateway'
+                : 'Player not found'}
+          </p>
+          {isPlayerError && (
+            <button
+              type="button"
+              onClick={() => void refetchPlayer()}
+              className="mt-4 rounded-lg border border-amber-500/40 bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

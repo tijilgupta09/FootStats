@@ -57,8 +57,12 @@ export const config = {
 
   providers: {
     dataProvider: (process.env['DATA_PROVIDER'] ?? 'auto').trim() || 'auto',
+    dataProviderFallbackMock:
+      (process.env['DATA_PROVIDER_FALLBACK_MOCK'] ?? '').trim().toLowerCase() === 'true',
     apiFootballKey: (process.env['API_FOOTBALL_KEY'] ?? '').trim(),
     goalApiEnabled: (process.env['GOAL_API_ENABLED'] ?? 'false').trim().toLowerCase() === 'true',
+    goalApiFilterCompetitions:
+      (process.env['GOAL_API_FILTER_COMPETITIONS'] ?? 'false').trim().toLowerCase() === 'true',
     goalApiKey: (process.env['GOAL_API_KEY'] ?? '').trim(),
     goalApiBaseUrl: (process.env['GOAL_API_BASE_URL'] ?? 'https://api.goal-api.com/v1').trim() || 'https://api.goal-api.com/v1',
     sportmonksApiKey: (process.env['SPORTMONKS_API_KEY'] ?? '').trim(),

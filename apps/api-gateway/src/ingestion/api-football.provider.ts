@@ -616,7 +616,7 @@ export function mapApiFootballFixtureToRawFixture(
   item: ApiFootballFixtureResponseItem,
 ): RawFixture {
   const roundName = item.league.round ?? null;
-  return {
+  const fixture: RawFixture = {
     providerId: String(item.fixture.id),
     homeTeamProvId: String(item.teams.home.id),
     homeTeamName: item.teams.home.name,
@@ -628,7 +628,15 @@ export function mapApiFootballFixtureToRawFixture(
     matchday: parseMatchdayFromRound(roundName),
     roundName,
     venueName: item.fixture.venue?.name ?? null,
+    status: mapApiFootballStatus(item.fixture.status.short),
+    minute: item.fixture.status.elapsed ?? null,
+    addedTime: item.fixture.status.extra ?? 0,
+    homeScore: item.goals.home ?? 0,
+    awayScore: item.goals.away ?? 0,
+    homeHtScore: item.score?.halftime?.home ?? null,
+    awayHtScore: item.score?.halftime?.away ?? null,
   };
+  return fixture;
 }
 
 function normalizeFormString(form: string | null | undefined): string | null {
@@ -674,9 +682,12 @@ const DEFAULT_API_FOOTBALL_BASE_URL = 'https://v3.football.api-sports.io';
 const MAX_API_FOOTBALL_RETRY_DELAY_MS = 15_000;
 
 class NonRetryableProviderError extends Error {
-  constructor(message: string) {
+  readonly statusCode?: number;
+
+  constructor(message: string, statusCode?: number) {
     super(message);
     this.name = 'NonRetryableProviderError';
+    this.statusCode = statusCode;
   }
 }
 
@@ -1038,17 +1049,23 @@ export class ApiFootballProvider implements DataProvider {
 
         if (response.status === 429) {
           this.rateLimiter.markExhausted();
-          throw new NonRetryableProviderError('[ApiFootball] Upstream rate limit exceeded (HTTP 429)');
+          throw new NonRetryableProviderError(
+            '[ApiFootball] Upstream rate limit exceeded (HTTP 429)',
+            429,
+          );
         }
 
         if (response.status === 401 || response.status === 403) {
-          throw new NonRetryableProviderError(`[ApiFootball] Authentication failed (HTTP ${response.status})`);
+          throw new NonRetryableProviderError(
+            `[ApiFootball] Authentication failed (HTTP ${response.status})`,
+            response.status,
+          );
         }
 
         if (!response.ok) {
           const err = new Error(`[ApiFootball] HTTP ${response.status} from ${path}`);
           if (response.status >= 400 && response.status < 500) {
-            throw new NonRetryableProviderError(err.message);
+            throw new NonRetryableProviderError(err.message, response.status);
           }
           throw err;
         }

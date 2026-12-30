@@ -18,6 +18,7 @@ import {
 } from '@footstats/shared-types';
 import {
   api,
+  DEMO_MODE,
   type CompetitionFixture,
   type CompetitionWithMeta,
 } from '@/lib/api';
@@ -134,15 +135,22 @@ export default function CompetitionHubPage() {
     queryFn: async () => {
       try {
         const list = await api.competitions.list();
-        return list.length > 0 ? list : DEMO_COMPETITIONS_LIST;
-      } catch {
-        return DEMO_COMPETITIONS_LIST;
+        if (list.length === 0 && DEMO_MODE) return DEMO_COMPETITIONS_LIST;
+        return list;
+      } catch (err) {
+        if (DEMO_MODE) return DEMO_COMPETITIONS_LIST;
+        throw err;
       }
     },
     staleTime: 60_000,
   });
 
-  const { data: standingsData } = useQuery<{
+  const {
+    data: standingsData,
+    isLoading: isStandingsLoading,
+    isError: isStandingsError,
+    refetch: refetchStandings,
+  } = useQuery<{
     standings: StandingsResponse;
     isDemo: boolean;
   }>({
@@ -151,8 +159,11 @@ export default function CompetitionHubPage() {
       try {
         const res = await api.competitions.getStandings(competitionId);
         return { standings: res, isDemo: false };
-      } catch {
-        return { standings: getDemoStandings(competitionId), isDemo: true };
+      } catch (err) {
+        if (DEMO_MODE) {
+          return { standings: getDemoStandings(competitionId), isDemo: true };
+        }
+        throw err;
       }
     },
     refetchInterval: 30_000,
@@ -163,16 +174,17 @@ export default function CompetitionHubPage() {
     queryFn: async () => {
       try {
         return await api.competitions.getFixtures(competitionId);
-      } catch {
-        return getDemoCompetitionFixtures(competitionId);
+      } catch (err) {
+        if (DEMO_MODE) return getDemoCompetitionFixtures(competitionId);
+        throw err;
       }
     },
     refetchInterval: 20_000,
   });
 
-  const standings = standingsData?.standings ?? getDemoStandings(competitionId);
+  const standings = standingsData?.standings ?? (DEMO_MODE ? getDemoStandings(competitionId) : null);
   const fixtures = useMemo(() => fixturesData ?? [], [fixturesData]);
-  const competitions = competitionsList ?? DEMO_COMPETITIONS_LIST;
+  const competitions = competitionsList ?? (DEMO_MODE ? DEMO_COMPETITIONS_LIST : []);
 
   const matchdays = useMemo(() => {
     const set = new Set<number>();
@@ -195,6 +207,41 @@ export default function CompetitionHubPage() {
       return true;
     });
   }, [fixtures, fixtureFilter, selectedMatchday]);
+
+  if (!standings) {
+    return (
+      <div className="space-y-4">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+          Matches
+        </Link>
+        <div
+          role={isStandingsError ? 'alert' : undefined}
+          className="stadium-surface flex flex-col items-center rounded-xl px-6 py-12 text-center"
+        >
+          <p className="text-sm font-semibold text-slate-200">
+            {isStandingsLoading
+              ? 'Loading competition standings...'
+              : isStandingsError
+                ? 'Live feed unavailable — check API Gateway'
+                : 'Standings not found'}
+          </p>
+          {isStandingsError && (
+            <button
+              type="button"
+              onClick={() => void refetchStandings()}
+              className="mt-4 rounded-lg border border-amber-500/40 bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

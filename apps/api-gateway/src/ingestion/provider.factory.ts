@@ -22,10 +22,28 @@ import {
 } from './goal-api.provider';
 import { MockDataProvider } from './mock.provider';
 
+export type FallbackOperationKey = 'live' | 'fixtures' | 'standings' | 'news' | 'events';
+
+const ALL_FALLBACK_OPERATION_KEYS: readonly FallbackOperationKey[] = [
+  'live',
+  'fixtures',
+  'standings',
+  'news',
+  'events',
+];
+
 export interface FallbackProviderOptions {
   circuitFailureThreshold?: number;
   circuitResetMs?: number;
   nowFn?: () => number;
+}
+
+export interface ProviderSelectionSummary {
+  activeProvider: string;
+  configuredMode: string;
+  fallbackMock: boolean;
+  mockEligible: boolean;
+  providerChain: string[];
 }
 
 interface ProviderCircuitState {
@@ -34,12 +52,47 @@ interface ProviderCircuitState {
 }
 
 /**
+ * Determine whether an error should trip the circuit breaker.
+ * HTTP 4xx client errors (except 429 Too Many Requests) MUST NOT trip the breaker.
+ * 5xx, 429, network errors, timeouts, and unknown errors DO count as failures.
+ */
+export function isCircuitBreakerFailure(err: unknown): boolean {
+  let status: number | undefined;
+  if (err && typeof err === 'object') {
+    const rec = err as { statusCode?: unknown; status?: unknown };
+    if (typeof rec.statusCode === 'number' && Number.isFinite(rec.statusCode)) {
+      status = rec.statusCode;
+    } else if (typeof rec.status === 'number' && Number.isFinite(rec.status)) {
+      status = rec.status;
+    }
+  }
+
+  if (status === undefined && err instanceof Error) {
+    const match = /\bHTTP\s+(\d{3})\b/i.exec(err.message);
+    if (match && match[1]) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed)) {
+        status = parsed;
+      }
+    }
+  }
+
+  if (status === 429) return true;
+  if (status !== undefined && status >= 400 && status < 500) return false;
+  return true;
+}
+
+/**
  * Composite DataProvider that tries providers in priority order
- * (lowest priority number first) with a per-provider circuit breaker.
+ * (lowest priority number first) with isolated per-operation,
+ * per-provider circuit breakers.
  */
 export class FallbackDataProvider implements DataProvider {
   private readonly providers: DataProvider[];
-  private readonly circuits = new Map<DataProvider, ProviderCircuitState>();
+  private readonly circuits = new Map<
+    FallbackOperationKey,
+    Map<DataProvider, ProviderCircuitState>
+  >();
   private readonly failureThreshold: number;
   private readonly resetMs: number;
   private readonly nowFn: () => number;
@@ -56,8 +109,12 @@ export class FallbackDataProvider implements DataProvider {
     this.resetMs = Math.max(1_000, options.circuitResetMs ?? 60_000);
     this.nowFn = options.nowFn ?? (() => Date.now());
 
-    for (const provider of this.providers) {
-      this.circuits.set(provider, { failures: 0, openUntil: 0 });
+    for (const opKey of ALL_FALLBACK_OPERATION_KEYS) {
+      const opMap = new Map<DataProvider, ProviderCircuitState>();
+      for (const provider of this.providers) {
+        opMap.set(provider, { failures: 0, openUntil: 0 });
+      }
+      this.circuits.set(opKey, opMap);
     }
   }
 
@@ -69,38 +126,58 @@ export class FallbackDataProvider implements DataProvider {
     return this.providers[0]!.priority;
   }
 
-  private isCircuitOpen(provider: DataProvider): boolean {
-    const state = this.circuits.get(provider);
+  getProviderNames(): string[] {
+    return this.providers.map((p) => p.name);
+  }
+
+  private getOpMap(opKey: FallbackOperationKey): Map<DataProvider, ProviderCircuitState> {
+    let opMap = this.circuits.get(opKey);
+    if (!opMap) {
+      opMap = new Map<DataProvider, ProviderCircuitState>();
+      this.circuits.set(opKey, opMap);
+    }
+    return opMap;
+  }
+
+  private isCircuitOpen(provider: DataProvider, opKey: FallbackOperationKey): boolean {
+    const state = this.getOpMap(opKey).get(provider);
     if (!state) return false;
     if (state.openUntil === 0) return false;
     return this.nowFn() < state.openUntil;
   }
 
-  private recordSuccess(provider: DataProvider): void {
-    this.circuits.set(provider, { failures: 0, openUntil: 0 });
-    this.activeProvider = provider;
+  private recordSuccess(provider: DataProvider, opKey: FallbackOperationKey): void {
+    this.getOpMap(opKey).set(provider, { failures: 0, openUntil: 0 });
+    if (opKey === 'live' || provider === this.providers[0]) {
+      this.activeProvider = provider;
+    }
   }
 
-  private recordFailure(provider: DataProvider, err: unknown): void {
-    const state = this.circuits.get(provider) ?? { failures: 0, openUntil: 0 };
+  private recordFailure(
+    provider: DataProvider,
+    opKey: FallbackOperationKey,
+    err: unknown,
+  ): void {
+    const opMap = this.getOpMap(opKey);
+    const state = opMap.get(provider) ?? { failures: 0, openUntil: 0 };
     const failures = state.failures + 1;
     const tripped = failures >= this.failureThreshold;
     const openUntil = tripped ? this.nowFn() + this.resetMs : 0;
 
-    this.circuits.set(provider, { failures, openUntil });
+    opMap.set(provider, { failures, openUntil });
 
     if (tripped) {
       console.warn(
-        `[FallbackProvider] Circuit opened for ${provider.name} after ${failures} failures (reset in ${this.resetMs}ms): ${(err as Error).message}`,
+        `[FallbackProvider] Circuit opened for ${provider.name} [${opKey}] after ${failures} failures (reset in ${this.resetMs}ms): ${(err as Error).message}`,
       );
     }
   }
 
-  private getExecutionOrder(): DataProvider[] {
+  private getExecutionOrder(opKey: FallbackOperationKey): DataProvider[] {
     const closed: DataProvider[] = [];
     const open: DataProvider[] = [];
     for (const provider of this.providers) {
-      if (this.isCircuitOpen(provider)) {
+      if (this.isCircuitOpen(provider, opKey)) {
         open.push(provider);
       } else {
         closed.push(provider);
@@ -110,24 +187,32 @@ export class FallbackDataProvider implements DataProvider {
   }
 
   private async executeWithFallback<T>(
+    opKey: FallbackOperationKey,
     operation: string,
     fn: (provider: DataProvider) => Promise<T>,
   ): Promise<T> {
-    const order = this.getExecutionOrder();
+    const order = this.getExecutionOrder(opKey);
     let lastError: unknown;
 
     for (const provider of order) {
       try {
         const result = await fn(provider);
-        this.recordSuccess(provider);
+        this.recordSuccess(provider, opKey);
         return result;
       } catch (err) {
         lastError = err;
-        this.recordFailure(provider, err);
-        console.warn(
-          `[FallbackProvider] ${provider.name}.${operation}() failed:`,
-          (err as Error).message,
-        );
+        if (isCircuitBreakerFailure(err)) {
+          this.recordFailure(provider, opKey, err);
+          console.warn(
+            `[FallbackProvider] ${provider.name}.${operation}() [${opKey}] failed:`,
+            (err as Error).message,
+          );
+        } else {
+          console.warn(
+            `[FallbackProvider] ${provider.name}.${operation}() [${opKey}] returned client error (not counting toward circuit breaker):`,
+            (err as Error).message,
+          );
+        }
       }
     }
 
@@ -137,15 +222,17 @@ export class FallbackDataProvider implements DataProvider {
   }
 
   async fetchLiveMatches(): Promise<RawMatchData[]> {
-    return this.executeWithFallback('fetchLiveMatches', (p) => p.fetchLiveMatches());
+    return this.executeWithFallback('live', 'fetchLiveMatches', (p) => p.fetchLiveMatches());
   }
 
   async fetchFixtures(from: string, to: string): Promise<RawFixture[]> {
-    return this.executeWithFallback('fetchFixtures', (p) => p.fetchFixtures(from, to));
+    return this.executeWithFallback('fixtures', 'fetchFixtures', (p) =>
+      p.fetchFixtures(from, to),
+    );
   }
 
   async fetchStandings(competitionProvId: string): Promise<RawStandingRow[]> {
-    return this.executeWithFallback('fetchStandings', (p) =>
+    return this.executeWithFallback('standings', 'fetchStandings', (p) =>
       p.fetchStandings(competitionProvId),
     );
   }
@@ -237,6 +324,10 @@ function buildGoalApiProvider(env: NodeJS.ProcessEnv): GoalApiProvider {
   }
   const competitionIds = parseCsvList(env['GOAL_API_COMPETITION_IDS']);
   if (competitionIds !== undefined) options.competitionIds = competitionIds;
+  if (env['GOAL_API_FILTER_COMPETITIONS'] !== undefined) {
+    options.filterCompetitions =
+      env['GOAL_API_FILTER_COMPETITIONS'].trim().toLowerCase() === 'true';
+  }
   const season = parsePositiveInt(env['GOAL_API_SEASON']);
   if (season !== undefined) options.season = season;
   const rpm = parsePositiveInt(env['GOAL_API_RPM']);
@@ -253,18 +344,40 @@ function buildGoalApiProvider(env: NodeJS.ProcessEnv): GoalApiProvider {
 }
 
 /**
+ * Describe active provider selection for startup logging without exposing secrets.
+ */
+export function describeProviderSelection(
+  provider: DataProvider,
+  env: NodeJS.ProcessEnv = process.env,
+): ProviderSelectionSummary {
+  const configuredMode = (env['DATA_PROVIDER'] ?? 'auto').trim().toLowerCase() || 'auto';
+  const providerChain =
+    provider instanceof FallbackDataProvider ? provider.getProviderNames() : [provider.name];
+  const fallbackMock = (env['DATA_PROVIDER_FALLBACK_MOCK'] ?? '').trim().toLowerCase() === 'true';
+  return {
+    activeProvider: provider.name,
+    configuredMode,
+    fallbackMock,
+    mockEligible: providerChain.includes('mock'),
+    providerChain,
+  };
+}
+
+/**
  * Instantiate the configured DataProvider based on environment variables:
  *   - DATA_PROVIDER: 'auto' (default) | 'api-football' | 'goal-api' | 'mock'
  *   - API_FOOTBALL_KEY: API key enabling ApiFootballProvider (primary default)
  *   - GOAL_API_ENABLED: 'true' required to opt into GoalApiProvider
  *   - GOAL_API_KEY: API key enabling GoalApiProvider when GOAL_API_ENABLED=true
- *   - DATA_PROVIDER_FALLBACK_MOCK: 'true' (default) | 'false'
+ *   - DATA_PROVIDER_FALLBACK_MOCK: 'false' (default for non-mock) | 'true'
  */
 export function createDataProvider(env: NodeJS.ProcessEnv = process.env): DataProvider {
   const mode = (env['DATA_PROVIDER'] ?? 'auto').trim().toLowerCase();
   const apiFootballKey = (env['API_FOOTBALL_KEY'] ?? '').trim();
   const allowMockFallback =
-    (env['DATA_PROVIDER_FALLBACK_MOCK'] ?? 'true').trim().toLowerCase() !== 'false';
+    mode === 'mock'
+      ? true
+      : (env['DATA_PROVIDER_FALLBACK_MOCK'] ?? '').trim().toLowerCase() === 'true';
   const isGoalApiReady = isGoalApiEnabled(env);
 
   if (mode === 'mock') {

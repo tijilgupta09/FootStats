@@ -17,16 +17,15 @@ import {
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { CompetitionMatchGroup } from '@footstats/shared-types';
-import { api } from '@/lib/api';
+import { api, DEMO_MODE, type CompetitionWithMeta } from '@/lib/api';
 import { DEMO_COMPETITION_GROUPS } from '@/lib/demo-telemetry';
-import { useLiveStore } from '@/store/useLiveStore';
+import { computeUnifiedLiveCount, useLiveStore } from '@/store/useLiveStore';
 import { RollingNumber } from '@/components/ui/RollingNumber';
-import { cn, isLiveMatchStatus } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 
 export function BroadcastHeader() {
   const pathname = usePathname();
   const router = useRouter();
-  const storeLiveCount = useLiveStore((s) => s.liveMatchCount);
   const matchOverrides = useLiveStore((s) => s.matchOverrides);
   const activeFlashes = useLiveStore((s) => s.activeFlashes);
   const dismissFlash = useLiveStore((s) => s.dismissFlash);
@@ -67,19 +66,44 @@ export function BroadcastHeader() {
   }, [cmdOpen]);
 
   const { data: liveGroups } = useQuery<CompetitionMatchGroup[]>({
-    queryKey: ['matches', 'live', 'ticker'],
+    queryKey: ['matches', 'live'],
     queryFn: async () => {
       try {
-        return await api.matches.getLive();
-      } catch {
-        return DEMO_COMPETITION_GROUPS;
+        const res = await api.matches.getLive();
+        if (DEMO_MODE && res.length === 0) {
+          return DEMO_COMPETITION_GROUPS;
+        }
+        return res;
+      } catch (err) {
+        if (DEMO_MODE) {
+          return DEMO_COMPETITION_GROUPS;
+        }
+        throw err;
       }
     },
-    staleTime: 15_000,
+    refetchInterval: 15_000,
+    staleTime: 10_000,
+  });
+
+  const { data: competitions } = useQuery<CompetitionWithMeta[]>({
+    queryKey: ['competitions', 'list'],
+    queryFn: async () => {
+      try {
+        return await api.competitions.list();
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 60_000,
   });
 
   const liveMatches = useMemo(() => {
-    const groups = liveGroups && liveGroups.length > 0 ? liveGroups : DEMO_COMPETITION_GROUPS;
+    const groups =
+      liveGroups && liveGroups.length > 0
+        ? liveGroups
+        : DEMO_MODE
+          ? DEMO_COMPETITION_GROUPS
+          : [];
     return groups.flatMap((group) =>
       group.matches.map((m) => {
         const overlay = matchOverrides[m.id];
@@ -107,29 +131,53 @@ export function BroadcastHeader() {
       .slice(0, 6);
   }, [liveMatches, cmdQuery]);
 
-  const activeLiveCount = useMemo(() => {
-    if (storeLiveCount > 0) return storeLiveCount;
-    return liveMatches.filter((m) => isLiveMatchStatus(m.status)).length;
-  }, [storeLiveCount, liveMatches]);
+  const activeLiveCount = useMemo(
+    () => computeUnifiedLiveCount(liveGroups, matchOverrides),
+    [liveGroups, matchOverrides],
+  );
 
-  const firstCompId = liveGroups?.[0]?.competition?.id || 'comp-epl';
-  const featuredMatchId = liveMatches[0]?.id || 'demo-ucl-ars-rma';
+  const firstCompId =
+    liveGroups?.[0]?.competition?.id ||
+    competitions?.[0]?.id ||
+    (DEMO_MODE ? 'comp-epl' : '');
+  const featuredMatchId = liveMatches[0]?.id || (DEMO_MODE ? 'demo-ucl-ars-rma' : null);
 
   const navItems = [
     { href: '/', label: 'Matches', shortLabel: 'Matches', icon: Trophy },
-    { href: `/match/${featuredMatchId}`, label: 'Match Center', shortLabel: 'Center', icon: Activity },
-    { href: `/competition/${firstCompId}`, label: 'Tables', shortLabel: 'Tables', icon: Trophy },
+    {
+      href: featuredMatchId ? `/match/${featuredMatchId}` : '/',
+      label: 'Match Center',
+      shortLabel: 'Center',
+      icon: Activity,
+    },
+    {
+      href: firstCompId ? `/competition/${firstCompId}` : '/',
+      label: 'Tables',
+      shortLabel: 'Tables',
+      icon: Trophy,
+    },
     { href: '/news', label: 'News', shortLabel: 'News', icon: Newspaper },
     { href: '/search', label: 'Search', shortLabel: 'Search', icon: Search },
   ];
 
-  const competitionQuickLinks = [
-    { href: `/competition/${firstCompId}`, label: 'Premier League' },
-    { href: '/competition/comp-ucl', label: 'Champions League' },
-    { href: '/competition/comp-laliga', label: 'La Liga' },
-    { href: '/competition/comp-seriea', label: 'Serie A' },
-    { href: '/competition/comp-bundesliga', label: 'Bundesliga' },
-  ];
+  const competitionQuickLinks = useMemo(() => {
+    if (competitions && competitions.length > 0) {
+      return competitions.slice(0, 5).map((comp) => ({
+        href: `/competition/${comp.id}`,
+        label: comp.shortName || comp.name,
+      }));
+    }
+    if (DEMO_MODE) {
+      return [
+        { href: `/competition/${firstCompId || 'comp-epl'}`, label: 'Premier League' },
+        { href: '/competition/comp-ucl', label: 'Champions League' },
+        { href: '/competition/comp-laliga', label: 'La Liga' },
+        { href: '/competition/comp-seriea', label: 'Serie A' },
+        { href: '/competition/comp-bundesliga', label: 'Bundesliga' },
+      ];
+    }
+    return [];
+  }, [competitions, firstCompId]);
 
   return (
     <header className="sticky top-0 z-50 border-b border-[#1E2F27] bg-[#08100D]/95 backdrop-blur-md">
@@ -271,13 +319,15 @@ export function BroadcastHeader() {
             ))}
           </div>
 
-          <Link
-            href={`/match/${featuredMatchId}`}
-            className="hidden shrink-0 items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300 transition-colors hover:text-emerald-200 lg:inline-flex"
-          >
-            <Activity className="h-3 w-3" />
-            Featured Match Center →
-          </Link>
+          {featuredMatchId && (
+            <Link
+              href={`/match/${featuredMatchId}`}
+              className="hidden shrink-0 items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300 transition-colors hover:text-emerald-200 lg:inline-flex"
+            >
+              <Activity className="h-3 w-3" />
+              Featured Match Center →
+            </Link>
+          )}
         </div>
       </div>
 

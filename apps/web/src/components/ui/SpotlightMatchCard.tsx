@@ -9,7 +9,7 @@ import {
   type MatchSummary,
 } from '@footstats/shared-types';
 import type { LiveMatchOverlay } from '@/store/useLiveStore';
-import { computePoissonWinProbabilities } from '@/lib/api';
+import { computePoissonWinProbabilities, DEMO_MODE } from '@/lib/api';
 import { DEMO_MATCH_XG } from '@/lib/demo-telemetry';
 import { RollingNumber } from '@/components/ui/RollingNumber';
 import {
@@ -106,8 +106,8 @@ export function SpotlightMatchCard({
   const isFinished = isFinishedMatchStatus(status);
   const hasStarted = isLive || isFinished;
 
-  // Resolve real xG from live overlay -> explicit prop -> demo match xG -> minute-scaled estimate
-  const demoXg = DEMO_MATCH_XG[match.id];
+  // Resolve real xG from live overlay -> explicit prop -> opt-in demo xG -> minute-scaled estimate
+  const demoXg = DEMO_MODE ? DEMO_MATCH_XG[match.id] : undefined;
   const elapsedFrac = isFinished
     ? 1
     : isLive

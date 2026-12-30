@@ -148,8 +148,10 @@ async function processStandingsSync(
           {
             competitionId: comp.id,
             seasonId: season?.id ?? null,
+            providerName: provider.name,
             standings: standings.map((row) => ({
               teamId: row.teamProvId,
+              teamName: row.teamName,
               position: row.position,
               played: row.played,
               won: row.won,

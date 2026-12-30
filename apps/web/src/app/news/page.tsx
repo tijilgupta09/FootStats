@@ -17,7 +17,7 @@ import {
   type NewsCategoryType,
   type NewsListResponse,
 } from '@footstats/shared-types';
-import { api, type CompetitionWithMeta } from '@/lib/api';
+import { api, DEMO_MODE, type CompetitionWithMeta } from '@/lib/api';
 import { DEMO_COMPETITIONS_LIST, getDemoNewsList } from '@/lib/demo-telemetry';
 import { cn } from '@/lib/utils';
 
@@ -44,15 +44,22 @@ export default function NewsIntelPage() {
     queryFn: async () => {
       try {
         const res = await api.competitions.list();
-        return res.length > 0 ? res : DEMO_COMPETITIONS_LIST;
-      } catch {
-        return DEMO_COMPETITIONS_LIST;
+        if (res.length === 0 && DEMO_MODE) return DEMO_COMPETITIONS_LIST;
+        return res;
+      } catch (err) {
+        if (DEMO_MODE) return DEMO_COMPETITIONS_LIST;
+        throw err;
       }
     },
     staleTime: 60_000,
   });
 
-  const { data: newsData, isFetching } = useQuery<{
+  const {
+    data: newsData,
+    isFetching,
+    isError: isNewsError,
+    refetch: refetchNews,
+  } = useQuery<{
     feed: NewsListResponse;
     isDemo: boolean;
   }>({
@@ -68,18 +75,29 @@ export default function NewsIntelPage() {
           perPage: 18,
         });
         return { feed: res, isDemo: false };
-      } catch {
-        return {
-          feed: getDemoNewsList({ competitionId: compArg, category: catArg }),
-          isDemo: true,
-        };
+      } catch (err) {
+        if (DEMO_MODE) {
+          return {
+            feed: getDemoNewsList({ competitionId: compArg, category: catArg }),
+            isDemo: true,
+          };
+        }
+        throw err;
       }
     },
     staleTime: 30_000,
   });
 
-  const feed = newsData?.feed ?? getDemoNewsList();
-  const compList = competitions ?? DEMO_COMPETITIONS_LIST;
+  const feed: NewsListResponse =
+    newsData?.feed ??
+    (DEMO_MODE
+      ? getDemoNewsList()
+      : {
+          success: true,
+          data: [],
+          meta: { page: 1, perPage: 18, total: 0, totalPages: 1 },
+        });
+  const compList = competitions ?? (DEMO_MODE ? DEMO_COMPETITIONS_LIST : []);
 
   const visibleArticles = useMemo(() => {
     const q = keyword.trim().toLowerCase();
@@ -202,6 +220,21 @@ export default function NewsIntelPage() {
       </section>
 
       {/* Articles Grid */}
+      {isNewsError && !DEMO_MODE && (
+        <section
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+        >
+          <span>Live feed unavailable — check API Gateway</span>
+          <button
+            type="button"
+            onClick={() => void refetchNews()}
+            className="rounded-lg border border-amber-500/40 bg-[#08100D] px-3 py-1 font-mono text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
+          >
+            Retry
+          </button>
+        </section>
+      )}
       {isFetching && visibleArticles.length === 0 ? (
         <div className="telemetry-panel rounded-2xl p-10 text-center text-sm text-slate-400">
           Syncing intelligence wire...

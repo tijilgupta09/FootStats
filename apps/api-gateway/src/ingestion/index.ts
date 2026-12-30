@@ -15,7 +15,7 @@
 //
 
 import type { DataProvider } from './provider.interface';
-import { createDataProvider } from './provider.factory';
+import { createDataProvider, describeProviderSelection } from './provider.factory';
 import { startLivePollerWorker } from './live-poller.worker';
 import { startFixtureSyncWorker } from './fixture-sync.worker';
 import { startStandingsSyncWorker } from './standings-sync.worker';
@@ -52,7 +52,10 @@ export async function startIngestionPipeline(
 
   // 1. Select provider
   const provider = providerOverride ?? createDataProvider();
-  console.log(`  ├─ Provider: ${provider.name} (priority: ${provider.priority})`);
+  const summary = describeProviderSelection(provider);
+  console.log(
+    `  ├─ Provider: ${summary.activeProvider} (priority: ${provider.priority}, fallbackMock: ${summary.fallbackMock}, mockEligible: ${summary.mockEligible}, chain: [${summary.providerChain.join(' -> ')}])`,
+  );
 
   // 2. Health check
   const health = await provider.healthCheck();
@@ -84,12 +87,16 @@ export async function startIngestionPipeline(
   }
 
   // 4. Start BullMQ workers (each is independent — failures are isolated)
-  const { worker: _liveWorker } = await startLivePollerWorker(provider);
-  console.log('  ├─ Live Poller:     ✓ Started (every 5s)');
+  const { activeIntervalMs, idleIntervalMs } = await startLivePollerWorker(provider);
+  console.log(
+    `  ├─ Live Poller:     ✓ Started (active: ${activeIntervalMs}ms, idle: ${idleIntervalMs}ms)`,
+  );
 
   try {
-    await startFixtureSyncWorker(provider);
-    console.log('  ├─ Fixture Sync:    ✓ Started (every 5m)');
+    const { syncIntervalMs } = await startFixtureSyncWorker(provider);
+    console.log(
+      `  ├─ Fixture Sync:    ✓ Started (every ${Math.round(syncIntervalMs / 1000)}s, UTC yesterday/today/tomorrow)`,
+    );
   } catch (err) {
     console.warn('  ├─ Fixture Sync:    ⚠ Failed to start:', (err as Error).message);
   }

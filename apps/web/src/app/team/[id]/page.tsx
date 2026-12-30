@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { Player } from '@footstats/shared-types';
-import { api, type TeamProfileResponse, type TeamRecentMatch } from '@/lib/api';
+import { api, DEMO_MODE, type TeamProfileResponse, type TeamRecentMatch } from '@/lib/api';
 import { getDemoTeamProfile } from '@/lib/demo-telemetry';
 import { RollingNumber } from '@/components/ui/RollingNumber';
 import { cn, getTeamInitials } from '@/lib/utils';
@@ -80,7 +80,12 @@ export default function TeamHubPage() {
 
   const [posFilter, setPosFilter] = useState<SquadGroupKey>('ALL');
 
-  const { data: teamData } = useQuery<{
+  const {
+    data: teamData,
+    isLoading: isTeamLoading,
+    isError: isTeamError,
+    refetch: refetchTeam,
+  } = useQuery<{
     profile: TeamProfileResponse;
     isDemo: boolean;
   }>({
@@ -89,15 +94,18 @@ export default function TeamHubPage() {
       try {
         const res = await api.teams.getProfile(teamId);
         return { profile: res, isDemo: false };
-      } catch {
-        return { profile: getDemoTeamProfile(teamId), isDemo: true };
+      } catch (err) {
+        if (DEMO_MODE) {
+          return { profile: getDemoTeamProfile(teamId), isDemo: true };
+        }
+        throw err;
       }
     },
     staleTime: 60_000,
   });
 
-  const team = teamData?.profile ?? getDemoTeamProfile(teamId);
-  const teamCode = team.code || getTeamInitials(team.name, team.shortName);
+  const team = teamData?.profile ?? (DEMO_MODE ? getDemoTeamProfile(teamId) : null);
+  const teamCode = team ? team.code || getTeamInitials(team.name, team.shortName) : '';
 
   const groupedSquad = useMemo(() => {
     const groups: Record<Exclude<SquadGroupKey, 'ALL'>, Player[]> = {
@@ -106,13 +114,15 @@ export default function TeamHubPage() {
       MID: [],
       FWD: [],
     };
+    if (!team) return groups;
     for (const player of team.squad) {
       groups[classifyPlayerGroup(player.position)].push(player);
     }
     return groups;
-  }, [team.squad]);
+  }, [team]);
 
   const formTokens = useMemo(() => {
+    if (!team) return [];
     return team.recentMatches
       .slice(0, 5)
       .reverse()
@@ -120,6 +130,7 @@ export default function TeamHubPage() {
   }, [team]);
 
   const eloChartData = useMemo(() => {
+    if (!team) return [];
     if (team.eloHistory.length >= 2) {
       return [...team.eloHistory]
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
@@ -163,6 +174,41 @@ export default function TeamHubPage() {
     { key: 'MID', title: 'Midfielders (MID)', accent: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' },
     { key: 'FWD', title: 'Forwards (FWD)', accent: 'text-rose-300 border-rose-500/30 bg-rose-500/10' },
   ];
+
+  if (!team) {
+    return (
+      <div className="space-y-4">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+          Matches
+        </Link>
+        <div
+          role={isTeamError ? 'alert' : undefined}
+          className="stadium-surface flex flex-col items-center rounded-xl px-6 py-12 text-center"
+        >
+          <p className="text-sm font-semibold text-slate-200">
+            {isTeamLoading
+              ? 'Loading team profile...'
+              : isTeamError
+                ? 'Live feed unavailable — check API Gateway'
+                : 'Team not found'}
+          </p>
+          {isTeamError && (
+            <button
+              type="button"
+              onClick={() => void refetchTeam()}
+              className="mt-4 rounded-lg border border-amber-500/40 bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

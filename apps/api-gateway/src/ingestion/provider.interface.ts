@@ -113,6 +113,13 @@ export interface RawFixture {
   matchday: number | null;
   roundName: string | null;
   venueName: string | null;
+  status?: string;
+  minute?: number | null;
+  addedTime?: number;
+  homeScore?: number;
+  awayScore?: number;
+  homeHtScore?: number | null;
+  awayHtScore?: number | null;
 }
 
 /**

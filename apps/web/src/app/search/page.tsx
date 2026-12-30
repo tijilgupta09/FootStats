@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { SearchResponse, SearchResult } from '@footstats/shared-types';
-import { api } from '@/lib/api';
+import { api, DEMO_MODE } from '@/lib/api';
 import { searchDemoCatalog } from '@/lib/demo-telemetry';
 import { cn, getTeamInitials } from '@/lib/utils';
 
@@ -55,7 +55,12 @@ function ScoutSearchContent() {
     return () => clearTimeout(timer);
   }, [inputValue]);
 
-  const { data: searchData, isFetching } = useQuery<{
+  const {
+    data: searchData,
+    isFetching,
+    isError: isSearchError,
+    refetch: refetchSearch,
+  } = useQuery<{
     response: SearchResponse;
     isDemo: boolean;
   }>({
@@ -65,8 +70,11 @@ function ScoutSearchContent() {
       try {
         const res = await api.search.query(debouncedQuery, 24);
         return { response: res, isDemo: false };
-      } catch {
-        return { response: searchDemoCatalog(debouncedQuery), isDemo: true };
+      } catch (err) {
+        if (DEMO_MODE) {
+          return { response: searchDemoCatalog(debouncedQuery), isDemo: true };
+        }
+        throw err;
       }
     },
     staleTime: 20_000,
@@ -151,6 +159,21 @@ function ScoutSearchContent() {
       </section>
 
       {/* Search Results */}
+      {isSearchError && !DEMO_MODE && (
+        <section
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+        >
+          <span>Live feed unavailable — check API Gateway</span>
+          <button
+            type="button"
+            onClick={() => void refetchSearch()}
+            className="rounded-lg border border-amber-500/40 bg-[#08100D] px-3 py-1 font-mono text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
+          >
+            Retry
+          </button>
+        </section>
+      )}
       {debouncedQuery.length < 2 ? (
         <div className="telemetry-panel rounded-2xl p-10 text-center text-sm text-slate-400">
           Enter at least <span className="font-mono text-emerald-300">2 characters</span> or click a

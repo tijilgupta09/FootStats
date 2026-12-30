@@ -373,8 +373,106 @@ export type MatchStateDeltaPayload = {
   timestamp: string;
 };
 
-interface TxClient {
+export interface TxClient {
   query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
+}
+
+const CLUB_AFFIX_TOKENS = new Set([
+  'fc',
+  'cf',
+  'sc',
+  'ac',
+  'as',
+  'ssc',
+  'ud',
+  'cd',
+  'rc',
+  'sl',
+  'sv',
+  'afc',
+  'fk',
+  'sk',
+]);
+
+export function normalizeEntityName(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function stripClubAffixes(raw: string): string {
+  const normalized = normalizeEntityName(raw);
+  if (!normalized) return '';
+  const tokens = normalized.split(' ').filter(Boolean);
+  let start = 0;
+  let end = tokens.length;
+  while (start < end && CLUB_AFFIX_TOKENS.has(tokens[start]!)) {
+    start++;
+  }
+  while (end > start && CLUB_AFFIX_TOKENS.has(tokens[end - 1]!)) {
+    end--;
+  }
+  const trimmed = tokens.slice(start, end);
+  return trimmed.length > 0 ? trimmed.join(' ') : normalized;
+}
+
+function deriveShortCode(name: string, maxLen: number): string {
+  const cleaned = stripClubAffixes(name) || normalizeEntityName(name);
+  const words = cleaned.split(' ').filter(Boolean);
+  let code = '';
+  if (words.length >= 2) {
+    code = words
+      .map((w) => w[0] ?? '')
+      .join('')
+      .toUpperCase();
+    if (code.length < 2) {
+      code = cleaned.replace(/\s+/g, '').toUpperCase();
+    }
+  } else {
+    code = (words[0] ?? 'FS').toUpperCase();
+  }
+  return code.slice(0, maxLen) || 'FS';
+}
+
+function inferCompetitionType(name: string): 'LEAGUE' | 'CUP' | 'INTERNATIONAL' {
+  const lower = name.toLowerCase();
+  if (/(world cup|nations league|euro\b|copa america|afcon|international|friendly|friendlies)/.test(lower)) {
+    return 'INTERNATIONAL';
+  }
+  if (/(cup|trophy|pokal|coupe|copa|coppa|champions league|europa|conference|shield|knockout)/.test(lower)) {
+    return 'CUP';
+  }
+  return 'LEAGUE';
+}
+
+function deriveSeasonFromDate(kickoffAt?: string | Date | null): {
+  name: string;
+  startDate: string;
+  endDate: string;
+  kickoffDate: string;
+  isCurrent: boolean;
+} {
+  const now = new Date();
+  let parsed = kickoffAt instanceof Date ? kickoffAt : kickoffAt ? new Date(kickoffAt) : now;
+  if (Number.isNaN(parsed.getTime())) {
+    parsed = now;
+  }
+  const startYear =
+    parsed.getUTCMonth() >= 6 ? parsed.getUTCFullYear() : parsed.getUTCFullYear() - 1;
+  const endYear = startYear + 1;
+  const currentStartYear =
+    now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+
+  return {
+    name: `${startYear}/${String(endYear).slice(-2)}`,
+    startDate: `${startYear}-07-01`,
+    endDate: `${endYear}-06-30`,
+    kickoffDate: parsed.toISOString().slice(0, 10),
+    isCurrent: startYear === currentStartYear,
+  };
 }
 
 function isUuid(value: string): boolean {
@@ -388,6 +486,322 @@ async function queryOneWithClient<T>(
 ): Promise<T | null> {
   const res = await client.query(sql, params);
   return (res.rows[0] as T | undefined) ?? null;
+}
+
+async function upsertEntityAlias(
+  client: TxClient,
+  entityType: 'COMPETITION' | 'TEAM',
+  internalId: string,
+  providerName: string,
+  externalId?: string | null,
+  externalName?: string | null,
+): Promise<void> {
+  const cleanExtId = (externalId ?? '').trim();
+  if (!cleanExtId || !providerName.trim()) return;
+  const cleanExtName = (externalName ?? '').trim() || null;
+
+  await client.query(
+    `INSERT INTO entity_aliases (
+      entity_type, internal_id, provider, external_id, external_name, confidence, verified
+    ) VALUES ($1, $2, $3, $4, $5, 1.00, false)
+    ON CONFLICT (entity_type, provider, external_id)
+    DO UPDATE SET external_name = COALESCE(EXCLUDED.external_name, entity_aliases.external_name)`,
+    [entityType, internalId, providerName.trim(), cleanExtId, cleanExtName],
+  );
+}
+
+export async function findOrCreateCompetition(
+  client: TxClient,
+  params: {
+    providerName: string;
+    externalId?: string | null;
+    name?: string | null;
+    code?: string | null;
+  },
+): Promise<string | null> {
+  const providerName = params.providerName.trim() || 'unknown';
+  const extId = (params.externalId ?? '').trim();
+  const cleanName = (params.name ?? '').trim();
+  const cleanCode = (params.code ?? '').trim();
+
+  if (extId && isUuid(extId)) return extId;
+  const hasRealName = cleanName.length > 0 && cleanName.toLowerCase() !== 'unknown';
+  if (!extId && !hasRealName) return null;
+
+  // 1. O(1) alias fast-path
+  if (extId) {
+    const fastAlias = await queryOneWithClient<{ internal_id: string }>(
+      client,
+      `SELECT internal_id
+       FROM entity_aliases
+       WHERE entity_type = 'COMPETITION'
+         AND provider = $1
+         AND external_id = $2
+       LIMIT 1`,
+      [providerName, extId],
+    );
+    if (fastAlias) return fastAlias.internal_id;
+  }
+
+  const displayName = hasRealName ? cleanName : extId;
+  const lockKey = `entity:COMPETITION:${normalizeEntityName(displayName) || extId}`;
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [lockKey]);
+
+  // 2. Re-check aliases after acquiring advisory lock
+  if (extId) {
+    const lockedAlias = await queryOneWithClient<{ internal_id: string }>(
+      client,
+      `SELECT internal_id
+       FROM entity_aliases
+       WHERE entity_type = 'COMPETITION'
+         AND external_id = $1
+         AND (provider = $2 OR $2 = 'mock')
+       ORDER BY CASE WHEN provider = $2 THEN 0 ELSE 1 END, verified DESC, confidence DESC
+       LIMIT 1`,
+      [extId, providerName],
+    );
+    if (lockedAlias) return lockedAlias.internal_id;
+  }
+
+  // 3. Match existing seeded competition by code, metadata provider_ids, exact name, or fuzzy trigram
+  const lookupCode = cleanCode || extId;
+  const fuzzyClause =
+    displayName.length >= 4
+      ? 'OR similarity(LOWER(name), LOWER($2)) >= 0.80'
+      : '';
+  const existing = await queryOneWithClient<{ id: string }>(
+    client,
+    `SELECT id
+     FROM competitions
+     WHERE UPPER(code) = UPPER($1)
+        OR ($3::text <> '' AND metadata->'provider_ids'->>$4 = $3)
+        OR LOWER(name) = LOWER($2)
+        OR LOWER(short_name) = LOWER($2)
+        ${fuzzyClause}
+     ORDER BY
+       CASE
+         WHEN UPPER(code) = UPPER($1) THEN 0
+         WHEN $3::text <> '' AND metadata->'provider_ids'->>$4 = $3 THEN 1
+         WHEN LOWER(name) = LOWER($2) THEN 2
+         WHEN LOWER(short_name) = LOWER($2) THEN 3
+         ELSE 4
+       END
+     LIMIT 1`,
+    [lookupCode, displayName, extId, providerName],
+  );
+
+  if (existing) {
+    await upsertEntityAlias(client, 'COMPETITION', existing.id, providerName, extId, displayName);
+    return existing.id;
+  }
+
+  // 4. Auto-provision unseen competition and record alias
+  const derivedCode = (cleanCode || deriveShortCode(displayName, 12)).slice(0, 20);
+  const compType = inferCompetitionType(displayName);
+  const metadata = {
+    provider_ids: extId ? { [providerName]: extId } : {},
+    auto_provisioned: true,
+  };
+
+  const inserted = await queryOneWithClient<{ id: string }>(
+    client,
+    `INSERT INTO competitions (
+      name, short_name, code, tier, type, is_active, display_order, metadata
+    ) VALUES ($1, $2, $3, 'TIER_3', $4, true, 500, $5::jsonb)
+    RETURNING id`,
+    [
+      displayName.slice(0, 200),
+      displayName.slice(0, 50),
+      derivedCode,
+      compType,
+      JSON.stringify(metadata),
+    ],
+  );
+
+  if (!inserted) return null;
+  await upsertEntityAlias(client, 'COMPETITION', inserted.id, providerName, extId, displayName);
+  console.log(
+    `[EntityResolver] Auto-provisioned competition "${displayName}" (${inserted.id}) for ${providerName}:${extId || 'n/a'}`,
+  );
+  return inserted.id;
+}
+
+export async function findOrCreateSeason(
+  client: TxClient,
+  competitionId: string,
+  kickoffAt?: string | Date | null,
+  seasonId?: string | null,
+): Promise<string> {
+  if (seasonId && isUuid(seasonId)) return seasonId;
+
+  const derived = deriveSeasonFromDate(kickoffAt);
+  const existing = await queryOneWithClient<{ id: string }>(
+    client,
+    `SELECT id
+     FROM seasons
+     WHERE competition_id = $1
+       AND (
+         name = $2
+         OR (start_date <= $3::date AND (end_date IS NULL OR end_date >= $3::date))
+       )
+     ORDER BY CASE WHEN name = $2 THEN 0 ELSE 1 END, is_current DESC, start_date DESC
+     LIMIT 1`,
+    [competitionId, derived.name, derived.kickoffDate],
+  );
+  if (existing) return existing.id;
+
+  const inserted = await queryOneWithClient<{ id: string }>(
+    client,
+    `INSERT INTO seasons (
+      competition_id, name, start_date, end_date, is_current
+    ) VALUES ($1, $2, $3::date, $4::date, $5)
+    ON CONFLICT (competition_id, name)
+    DO UPDATE SET updated_at = NOW()
+    RETURNING id`,
+    [competitionId, derived.name, derived.startDate, derived.endDate, derived.isCurrent],
+  );
+
+  if (inserted) return inserted.id;
+
+  const fallback = await queryOneWithClient<{ id: string }>(
+    client,
+    `SELECT id FROM seasons WHERE competition_id = $1 ORDER BY is_current DESC, start_date DESC LIMIT 1`,
+    [competitionId],
+  );
+  if (!fallback) {
+    throw new Error(`[EntityResolver] Failed to resolve or create season for competition ${competitionId}`);
+  }
+  return fallback.id;
+}
+
+export async function findOrCreateTeam(
+  client: TxClient,
+  params: {
+    providerName: string;
+    externalId?: string | null;
+    name?: string | null;
+  },
+): Promise<string | null> {
+  const providerName = params.providerName.trim() || 'unknown';
+  const extId = (params.externalId ?? '').trim();
+  const cleanName = (params.name ?? '').trim();
+
+  if (extId && isUuid(extId)) return extId;
+  const hasRealName = cleanName.length > 0 && cleanName.toLowerCase() !== 'unknown';
+  if (!extId && !hasRealName) return null;
+
+  // 1. O(1) alias fast-path
+  if (extId) {
+    const fastAlias = await queryOneWithClient<{ internal_id: string }>(
+      client,
+      `SELECT internal_id
+       FROM entity_aliases
+       WHERE entity_type = 'TEAM'
+         AND provider = $1
+         AND external_id = $2
+       LIMIT 1`,
+      [providerName, extId],
+    );
+    if (fastAlias) return fastAlias.internal_id;
+  }
+
+  const displayName = hasRealName ? cleanName : extId;
+  const strippedTarget = stripClubAffixes(displayName);
+  const lockKey = `entity:TEAM:${strippedTarget || normalizeEntityName(displayName) || extId}`;
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [lockKey]);
+
+  // 2. Re-check aliases after acquiring advisory lock
+  if (extId) {
+    const lockedAlias = await queryOneWithClient<{ internal_id: string }>(
+      client,
+      `SELECT internal_id
+       FROM entity_aliases
+       WHERE entity_type = 'TEAM'
+         AND external_id = $1
+         AND (provider = $2 OR $2 = 'mock')
+       ORDER BY CASE WHEN provider = $2 THEN 0 ELSE 1 END, verified DESC, confidence DESC
+       LIMIT 1`,
+      [extId, providerName],
+    );
+    if (lockedAlias) return lockedAlias.internal_id;
+  }
+
+  // 3. Direct code / provider_ids / exact name / high-confidence trigram match
+  const fuzzyClause =
+    displayName.length >= 4
+      ? 'OR similarity(LOWER(name), LOWER($2)) >= 0.84'
+      : '';
+  const direct = await queryOneWithClient<{ id: string }>(
+    client,
+    `SELECT id
+     FROM teams
+     WHERE UPPER(code) = UPPER($1)
+        OR ($3::text <> '' AND metadata->'provider_ids'->>$4 = $3)
+        OR LOWER(name) = LOWER($2)
+        OR LOWER(short_name) = LOWER($2)
+        ${fuzzyClause}
+     ORDER BY
+       CASE
+         WHEN UPPER(code) = UPPER($1) THEN 0
+         WHEN $3::text <> '' AND metadata->'provider_ids'->>$4 = $3 THEN 1
+         WHEN LOWER(name) = LOWER($2) THEN 2
+         WHEN LOWER(short_name) = LOWER($2) THEN 3
+         ELSE 4
+       END
+     LIMIT 1`,
+    [extId, displayName, extId, providerName],
+  );
+  if (direct) {
+    await upsertEntityAlias(client, 'TEAM', direct.id, providerName, extId, displayName);
+    return direct.id;
+  }
+
+  // 4. Stripped club-affix equality check (prevents false merges like Inter Milan vs AC Milan)
+  if (strippedTarget.length >= 4) {
+    const candidateRes = await client.query(
+      `SELECT id, name, short_name
+       FROM teams
+       WHERE similarity(LOWER(name), LOWER($1)) >= 0.50
+       LIMIT 10`,
+      [displayName],
+    );
+    const candidates = candidateRes.rows as Array<{
+      id: string;
+      name: string;
+      short_name: string | null;
+    }>;
+    const affixMatch = candidates.find(
+      (row) =>
+        stripClubAffixes(row.name) === strippedTarget ||
+        (row.short_name ? stripClubAffixes(row.short_name) === strippedTarget : false),
+    );
+    if (affixMatch) {
+      await upsertEntityAlias(client, 'TEAM', affixMatch.id, providerName, extId, displayName);
+      return affixMatch.id;
+    }
+  }
+
+  // 5. Auto-provision unseen team and record alias
+  const derivedCode = deriveShortCode(displayName, 10);
+  const metadata = {
+    provider_ids: extId ? { [providerName]: extId } : {},
+    auto_provisioned: true,
+  };
+  const inserted = await queryOneWithClient<{ id: string }>(
+    client,
+    `INSERT INTO teams (
+      name, short_name, code, current_elo, metadata
+    ) VALUES ($1, $2, $3, 1500.00, $4::jsonb)
+    RETURNING id`,
+    [displayName.slice(0, 200), displayName.slice(0, 50), derivedCode, JSON.stringify(metadata)],
+  );
+
+  if (!inserted) return null;
+  await upsertEntityAlias(client, 'TEAM', inserted.id, providerName, extId, displayName);
+  console.log(
+    `[EntityResolver] Auto-provisioned team "${displayName}" (${inserted.id}) for ${providerName}:${extId || 'n/a'}`,
+  );
+  return inserted.id;
 }
 
 async function resolveEntityId(
@@ -545,9 +959,11 @@ export async function startKafkaConsumers(): Promise<void> {
 
 /**
  * Upsert a live match state delta into PostgreSQL.
- * Updates existing rows or inserts a new match row if not yet persisted.
+ * Updates existing rows or auto-provisions entities and inserts a new match row.
  */
-export async function upsertLiveMatch(delta: MatchStateDeltaPayload): Promise<string | null> {
+export async function upsertLiveMatchDetailed(
+  delta: MatchStateDeltaPayload,
+): Promise<{ id: string | null; skipReason?: string }> {
   const matchId = delta.matchProviderId;
   const providerName = delta.providerName ?? 'mock';
   const isFinished = ['FT', 'AET', 'AP'].includes(delta.status);
@@ -600,43 +1016,44 @@ export async function upsertLiveMatch(delta: MatchStateDeltaPayload): Promise<st
           [internalId],
         );
       }
-      return internalId;
+      return { id: internalId };
     }
 
     const parsed = parseSimulatedMatchId(matchId);
     const compProvId = delta.competitionProvId ?? parsed?.competitionProvId;
     const homeProvId = delta.homeTeamProvId ?? parsed?.homeTeamProvId;
     const awayProvId = delta.awayTeamProvId ?? parsed?.awayTeamProvId;
-
-    const competitionId = await resolveCompetitionId(
-      client,
-      compProvId,
-      providerName,
-      delta.competitionName,
-    );
-    if (!competitionId) {
-      console.warn(
-        `[KafkaConsumer:state] Unresolved competition for live match ${matchId} (${compProvId ?? delta.competitionName ?? 'unknown'})`,
-      );
-      return null;
-    }
-
-    const seasonId = await resolveSeasonId(client, competitionId);
-    const homeTeamId = homeProvId
-      ? await resolveTeamId(client, homeProvId, providerName, delta.homeTeamName)
-      : null;
-    const awayTeamId = awayProvId
-      ? await resolveTeamId(client, awayProvId, providerName, delta.awayTeamName)
-      : null;
-
-    if (!seasonId || !homeTeamId || !awayTeamId) {
-      console.warn(
-        `[KafkaConsumer:state] Skipping insert for ${matchId}: unresolved season=${seasonId ?? 'null'}, home=${homeProvId ?? 'null'}->${homeTeamId ?? 'null'}, away=${awayProvId ?? 'null'}->${awayTeamId ?? 'null'}`,
-      );
-      return null;
-    }
-
     const kickoffAt = delta.kickoffAt ?? delta.timestamp ?? new Date().toISOString();
+
+    const competitionId = await findOrCreateCompetition(client, {
+      providerName,
+      externalId: compProvId,
+      name: delta.competitionName,
+    });
+    if (!competitionId) {
+      const skipReason = `missing_competition(${compProvId ?? delta.competitionName ?? 'unknown'})`;
+      console.warn(`[KafkaConsumer:state] Skipping ${matchId}: ${skipReason}`);
+      return { id: null, skipReason };
+    }
+
+    const seasonId = await findOrCreateSeason(client, competitionId, kickoffAt);
+    const homeTeamId = await findOrCreateTeam(client, {
+      providerName,
+      externalId: homeProvId,
+      name: delta.homeTeamName,
+    });
+    const awayTeamId = await findOrCreateTeam(client, {
+      providerName,
+      externalId: awayProvId,
+      name: delta.awayTeamName,
+    });
+
+    if (!homeTeamId || !awayTeamId) {
+      const skipReason = `missing_team(home=${homeTeamId ? 'ok' : 'missing'},away=${awayTeamId ? 'ok' : 'missing'})`;
+      console.warn(`[KafkaConsumer:state] Skipping ${matchId}: ${skipReason}`);
+      return { id: null, skipReason };
+    }
+
     const inserted = await queryOneWithClient<{ id: string }>(
       client,
       `INSERT INTO matches (
@@ -676,9 +1093,15 @@ export async function upsertLiveMatch(delta: MatchStateDeltaPayload): Promise<st
 
     if (inserted) {
       console.log(`[KafkaConsumer:state] Inserted live match ${matchId} (${inserted.id})`);
+      return { id: inserted.id };
     }
-    return inserted?.id ?? null;
+    return { id: null, skipReason: 'insert_returned_empty' };
   });
+}
+
+export async function upsertLiveMatch(delta: MatchStateDeltaPayload): Promise<string | null> {
+  const result = await upsertLiveMatchDetailed(delta);
+  return result.id;
 }
 
 /**
@@ -930,22 +1353,25 @@ async function handleStandingsUpdate(payload: EachMessagePayload): Promise<void>
       }
 
       const teamCache = new Map<string, string | null>();
+      const fetchedCount = data.standings.length;
+      let persistedCount = 0;
+      let skippedCount = 0;
 
       for (const row of data.standings) {
         let resolvedTeamId = teamCache.get(row.teamId);
         if (resolvedTeamId === undefined) {
-          resolvedTeamId = await resolveTeamId(
-            client,
-            row.teamId,
-            data.providerName,
-            row.teamName,
-          );
+          resolvedTeamId = await findOrCreateTeam(client, {
+            providerName: data.providerName ?? 'unknown',
+            externalId: row.teamId,
+            name: row.teamName,
+          });
           teamCache.set(row.teamId, resolvedTeamId);
         }
 
         if (!resolvedTeamId) {
+          skippedCount++;
           console.warn(
-            `[KafkaConsumer:standings] Unresolved team identifier "${row.teamId}" for competition ${competitionId}; skipping row`,
+            `[KafkaConsumer:standings] Skipping row teamId="${row.teamId}" for competition ${competitionId}: unresolved_team`,
           );
           continue;
         }
@@ -985,7 +1411,12 @@ async function handleStandingsUpdate(payload: EachMessagePayload): Promise<void>
             row.form,
           ],
         );
+        persistedCount++;
       }
+
+      console.log(
+        `[KafkaConsumer:standings] competition=${competitionId} fetchedCount=${fetchedCount} persistedCount=${persistedCount} skippedCount=${skippedCount}`,
+      );
     });
   } catch (err) {
     console.error('[KafkaConsumer:standings] Error processing update:', err);

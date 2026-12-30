@@ -41,6 +41,7 @@ export const MAX_GOAL_API_RETRIES = 5;
 export const MAX_GOAL_API_RETRY_BASE_DELAY_MS = 5_000;
 export const MAX_GOAL_API_RETRY_DELAY_MS = 15_000;
 export const MAX_GOAL_API_FIXTURE_DAYS = 14;
+export const GOAL_API_LEAGUE_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const GOAL_API_ROUTES = {
   liveFixtures: '/fixtures/live',
@@ -76,12 +77,116 @@ export const COMPETITION_CODE_TO_GOAL_API_ID: Record<string, string> = {
   LL: 'LL',
   SA: 'SA',
   BL: 'BL',
+  BL1: 'BL1',
   L1: 'L1',
+  FL1: 'FL1',
+  CL: 'UCL',
   UCL: 'UCL',
   WC: 'WC',
   UNL: 'UNL',
   INT: 'INT',
 };
+
+interface GoalApiLeagueAlias {
+  codes: readonly string[];
+  names: readonly string[];
+  country?: string;
+}
+
+const GOAL_API_LEAGUE_ALIASES: Record<string, GoalApiLeagueAlias> = {
+  PL: {
+    codes: ['PL', 'EPL', 'ENG1'],
+    names: ['premier league', 'english premier league'],
+    country: 'england',
+  },
+  EPL: {
+    codes: ['PL', 'EPL', 'ENG1'],
+    names: ['premier league', 'english premier league'],
+    country: 'england',
+  },
+  LL: {
+    codes: ['LL', 'PD', 'LAL', 'LALIGA', 'ESP1'],
+    names: ['la liga', 'laliga', 'primera division', 'laliga ea sports'],
+    country: 'spain',
+  },
+  PD: {
+    codes: ['LL', 'PD', 'LAL', 'LALIGA', 'ESP1'],
+    names: ['la liga', 'laliga', 'primera division', 'laliga ea sports'],
+    country: 'spain',
+  },
+  LAL: {
+    codes: ['LL', 'PD', 'LAL', 'LALIGA', 'ESP1'],
+    names: ['la liga', 'laliga', 'primera division', 'laliga ea sports'],
+    country: 'spain',
+  },
+  SA: {
+    codes: ['SA', 'ITA1'],
+    names: ['serie a'],
+    country: 'italy',
+  },
+  BL: {
+    codes: ['BL', 'BL1', 'BUN', 'GER1'],
+    names: ['bundesliga'],
+    country: 'germany',
+  },
+  BL1: {
+    codes: ['BL', 'BL1', 'BUN', 'GER1'],
+    names: ['bundesliga'],
+    country: 'germany',
+  },
+  L1: {
+    codes: ['L1', 'FL1', 'FRA1'],
+    names: ['ligue 1'],
+    country: 'france',
+  },
+  FL1: {
+    codes: ['L1', 'FL1', 'FRA1'],
+    names: ['ligue 1'],
+    country: 'france',
+  },
+  CL: {
+    codes: ['CL', 'UCL'],
+    names: ['uefa champions league', 'champions league'],
+  },
+  UCL: {
+    codes: ['CL', 'UCL'],
+    names: ['uefa champions league', 'champions league'],
+  },
+  WC: {
+    codes: ['WC', 'FWC'],
+    names: ['fifa world cup', 'world cup'],
+  },
+  FWC: {
+    codes: ['WC', 'FWC'],
+    names: ['fifa world cup', 'world cup'],
+  },
+  UNL: {
+    codes: ['UNL', 'NL'],
+    names: ['uefa nations league', 'nations league'],
+  },
+  NL: {
+    codes: ['UNL', 'NL'],
+    names: ['uefa nations league', 'nations league'],
+  },
+  INT: {
+    codes: ['INT', 'INTL'],
+    names: ['international friendlies', 'friendlies'],
+  },
+  INTL: {
+    codes: ['INT', 'INTL'],
+    names: ['international friendlies', 'friendlies'],
+  },
+};
+
+function normalizeLeagueText(value: string | null | undefined): string {
+  if (!value) return '';
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
 
 // ─── Public Interfaces ───────────────────────────────────────
 
@@ -101,6 +206,7 @@ export interface GoalApiConfig {
   authHeader?: string;
   authScheme?: GoalApiAuthScheme;
   competitionIds?: string[];
+  filterCompetitions?: boolean;
   season?: number;
   requestsPerMinute?: number;
   dailyQuota?: number;
@@ -120,6 +226,7 @@ interface ResolvedGoalApiConfig {
   authHeader: string;
   authScheme: GoalApiAuthScheme;
   competitionIds: string[];
+  filterCompetitions: boolean;
   season: number;
   requestsPerMinute: number;
   dailyQuota: number;
@@ -161,8 +268,11 @@ export interface GoalApiTeamRef {
 
 export interface GoalApiCompetitionRef {
   id: string | number;
+  apiId?: string | number | null;
   code?: string | null;
   name: string;
+  shortName?: string | null;
+  countryName?: string | null;
 }
 
 export interface GoalApiEventItem {
@@ -422,14 +532,21 @@ const DISRUPTION_MATCH_STATUSES = new Set([
 ]);
 
 function resolveGoalApiRawStatus(rawItem: Record<string, unknown>): string | undefined {
-  const matchStatus = toTrimmedString(rawItem['matchStatus']);
+  const matchStatus = toTrimmedString(rawItem['matchStatus'] ?? rawItem['match_status']);
   if (matchStatus && DISRUPTION_MATCH_STATUSES.has(matchStatus.toUpperCase())) {
     return matchStatus;
   }
-  const matchPeriod = toTrimmedString(rawItem['matchPeriod']);
+  const matchPeriod = toTrimmedString(rawItem['matchPeriod'] ?? rawItem['match_period']);
   if (matchPeriod) return matchPeriod;
   if (matchStatus) return matchStatus;
-  return toTrimmedString(rawItem['status']) ?? undefined;
+  const legacyStatus = toTrimmedString(rawItem['status']);
+  if (legacyStatus) return legacyStatus;
+
+  const legacyLive = rawItem['match_live'] ?? rawItem['matchLive'];
+  if (legacyLive === true || legacyLive === 1 || legacyLive === '1') {
+    return 'LIVE';
+  }
+  return undefined;
 }
 
 export function expandDateRange(
@@ -834,8 +951,14 @@ export function mapGoalApiMatchToRawFixture(item: GoalApiMatchItem): RawFixture 
       : isRecord(rawVenue)
         ? toTrimmedString(rawVenue['name'])
         : toTrimmedString(rawItem['venueName']);
+  const scoreRec = isRecord(rawItem['score']) ? rawItem['score'] : null;
+  const htRec = scoreRec && isRecord(scoreRec['halftime']) ? scoreRec['halftime'] : null;
+  const parsedMinute = parseOptionalInt(
+    rawItem['minute'] ?? rawItem['matchElapsed'] ?? rawItem['matchMinute'],
+  );
+  const rawStatus = resolveGoalApiRawStatus(rawItem);
 
-  return {
+  const fixture: RawFixture = {
     providerId: toIdString(rawItem['id']),
     homeTeamProvId: toIdString(homeTeamRec?.['id'] ?? rawItem['homeTeamId']),
     homeTeamName: toTrimmedString(homeTeamRec?.['name'] ?? rawItem['homeTeamName']) ?? 'Unknown',
@@ -851,6 +974,31 @@ export function mapGoalApiMatchToRawFixture(item: GoalApiMatchItem): RawFixture 
     roundName,
     venueName,
   };
+
+  if (rawStatus !== undefined) {
+    fixture.status = mapGoalApiStatus(rawStatus);
+  }
+  if (parsedMinute !== undefined) {
+    fixture.minute = Math.max(0, parsedMinute);
+  }
+  const addedTime = parseOptionalInt(rawItem['addedTime'] ?? rawItem['matchExtra']);
+  if (addedTime !== undefined) {
+    fixture.addedTime = Math.max(0, addedTime);
+  }
+  const homeScore = parseOptionalInt(scoreRec?.['home'] ?? rawItem['homeTeamScore']);
+  const awayScore = parseOptionalInt(scoreRec?.['away'] ?? rawItem['awayTeamScore']);
+  if (homeScore !== undefined) {
+    fixture.homeScore = Math.max(0, homeScore);
+  }
+  if (awayScore !== undefined) {
+    fixture.awayScore = Math.max(0, awayScore);
+  }
+  if (htRec) {
+    fixture.homeHtScore = parseOptionalInt(htRec['home']) ?? null;
+    fixture.awayHtScore = parseOptionalInt(htRec['away']) ?? null;
+  }
+
+  return fixture;
 }
 
 function normalizeFormString(form: unknown): string | null {
@@ -901,9 +1049,12 @@ export function mapGoalApiStandings(items: GoalApiStandingItem[]): RawStandingRo
 // ─── Helper Errors & Utilities ───────────────────────────────
 
 class NonRetryableProviderError extends Error {
-  constructor(message: string) {
+  readonly statusCode?: number;
+
+  constructor(message: string, statusCode?: number) {
     super(message);
     this.name = 'NonRetryableProviderError';
+    this.statusCode = statusCode;
   }
 }
 
@@ -1086,6 +1237,8 @@ export class GoalApiProvider implements DataProvider {
   private readonly config: ResolvedGoalApiConfig;
   private readonly rateLimiter: SlidingWindowRateLimiter;
   private readonly memoryCache = new Map<string, { value: string; expiresAt: number }>();
+  private leagueCatalogCache: { expiresAt: number; leagues: GoalApiCompetitionRef[] } | null =
+    null;
 
   constructor(options: GoalApiConfig = {}) {
     const nowFn = options.nowFn ?? (() => Date.now());
@@ -1104,6 +1257,9 @@ export class GoalApiProvider implements DataProvider {
       authScheme: options.authScheme ?? parseAuthScheme(process.env['GOAL_API_AUTH_SCHEME']),
       competitionIds:
         options.competitionIds ?? parseCompetitionIdsEnv(process.env['GOAL_API_COMPETITION_IDS']),
+      filterCompetitions:
+        options.filterCompetitions ??
+        (process.env['GOAL_API_FILTER_COMPETITIONS'] ?? 'false').trim().toLowerCase() === 'true',
       season,
       requestsPerMinute:
         options.requestsPerMinute ?? parsePositiveIntEnv(process.env['GOAL_API_RPM'], 30),
@@ -1163,7 +1319,7 @@ export class GoalApiProvider implements DataProvider {
 
     const allowed = new Set(this.config.competitionIds.map((c) => c.trim().toUpperCase()));
     const filtered =
-      allowed.size > 0
+      this.config.filterCompetitions && allowed.size > 0
         ? items.filter((item) => matchesConfiguredCompetition(item, allowed))
         : items;
 
@@ -1202,7 +1358,13 @@ export class GoalApiProvider implements DataProvider {
           if (!isRecord(item)) continue;
           const id = toIdString(item['id']);
           if (!id || seenIds.has(id)) continue;
-          if (allowed.size > 0 && !matchesConfiguredCompetition(item, allowed)) continue;
+          if (
+            this.config.filterCompetitions &&
+            allowed.size > 0 &&
+            !matchesConfiguredCompetition(item, allowed)
+          ) {
+            continue;
+          }
           seenIds.add(id);
           results.push(mapGoalApiMatchToRawFixture(item));
         }
@@ -1300,30 +1462,168 @@ export class GoalApiProvider implements DataProvider {
     return extractArrayPayload<Record<string, unknown>>(payload, ['news', 'articles', 'items', 'results']);
   }
 
-  async fetchStandings(competitionProvId: string): Promise<RawStandingRow[]> {
+  private isHttp404Error(err: unknown): boolean {
+    if (err && typeof err === 'object') {
+      const rec = err as { statusCode?: unknown; status?: unknown };
+      if (rec.statusCode === 404 || rec.status === 404) {
+        return true;
+      }
+    }
+    if (err instanceof Error && /\bHTTP 404\b/i.test(err.message)) {
+      return true;
+    }
+    return false;
+  }
+
+  private async getLeagueCatalog(): Promise<GoalApiCompetitionRef[]> {
+    const now = this.config.nowFn();
+    if (this.leagueCatalogCache && now < this.leagueCatalogCache.expiresAt) {
+      return this.leagueCatalogCache.leagues;
+    }
+
+    const payload = await this.requestWithCache<unknown>(
+      GOAL_API_ROUTES.leagues,
+      'leagues:catalog',
+      Math.floor(GOAL_API_LEAGUE_CATALOG_TTL_MS / 1000),
+    );
+    const items = extractArrayPayload<GoalApiCompetitionRef>(payload, [
+      'leagues',
+      'items',
+      'results',
+    ]).filter((item): item is GoalApiCompetitionRef => isRecord(item));
+
+    this.leagueCatalogCache = {
+      expiresAt: now + GOAL_API_LEAGUE_CATALOG_TTL_MS,
+      leagues: items,
+    };
+    return items;
+  }
+
+  async resolveLeagueId(
+    competitionKey: string,
+    competitionName?: string,
+  ): Promise<string | null> {
+    const trimmed = competitionKey.trim();
+    if (!trimmed) return null;
+
+    const upperKey = trimmed.toUpperCase();
+    const alias = GOAL_API_LEAGUE_ALIASES[upperKey];
+    const leagues = await this.getLeagueCatalog();
+
+    if (leagues.length === 0) {
+      return COMPETITION_CODE_TO_GOAL_API_ID[upperKey] ?? trimmed;
+    }
+
+    const extractId = (league: GoalApiCompetitionRef): string | null => {
+      const primary = toIdString(league.id);
+      if (primary) return primary;
+      const alt = toIdString(league.apiId);
+      return alt || null;
+    };
+
+    // 1. Direct match against GOAL API id or apiId
+    const direct = leagues.find((league) => {
+      const id = toIdString(league.id);
+      const apiId = toIdString(league.apiId);
+      return (id && id === trimmed) || (apiId && apiId === trimmed);
+    });
+    if (direct) return extractId(direct);
+
+    // 2. Match against league code (including canonical equivalents)
+    const candidateCodes = new Set<string>([upperKey, ...(alias?.codes ?? [])]);
+    const codeMatches = leagues.filter((league) => {
+      const code = toTrimmedString(league.code)?.toUpperCase();
+      return Boolean(code && candidateCodes.has(code));
+    });
+    if (codeMatches.length > 0) {
+      if (alias?.country) {
+        const preferred = codeMatches.find(
+          (league) => normalizeLeagueText(league.countryName) === alias.country,
+        );
+        if (preferred) return extractId(preferred);
+      }
+      return extractId(codeMatches[0]!);
+    }
+
+    // 3. Match against competitionName or known alias names (preferring country match)
+    const candidateNames = new Set<string>();
+    const normalizedInputName = normalizeLeagueText(competitionName);
+    if (normalizedInputName) {
+      candidateNames.add(normalizedInputName);
+    }
+    for (const aliasName of alias?.names ?? []) {
+      const normalized = normalizeLeagueText(aliasName);
+      if (normalized) candidateNames.add(normalized);
+    }
+
+    if (candidateNames.size > 0) {
+      const nameMatches = leagues.filter((league) => {
+        const normName = normalizeLeagueText(league.name);
+        const normShort = normalizeLeagueText(league.shortName);
+        return (
+          (normName.length > 0 && candidateNames.has(normName)) ||
+          (normShort.length > 0 && candidateNames.has(normShort))
+        );
+      });
+
+      if (nameMatches.length > 0) {
+        if (alias?.country) {
+          const preferred = nameMatches.find(
+            (league) => normalizeLeagueText(league.countryName) === alias.country,
+          );
+          if (preferred) return extractId(preferred);
+        }
+        return extractId(nameMatches[0]!);
+      }
+    }
+
+    return null;
+  }
+
+  async fetchStandings(
+    competitionProvId: string,
+    competitionName?: string,
+  ): Promise<RawStandingRow[]> {
     const trimmed = competitionProvId.trim();
     if (!trimmed) {
       return [];
     }
-    const normalized = trimmed.toUpperCase();
-    const mappedId = COMPETITION_CODE_TO_GOAL_API_ID[normalized] ?? trimmed;
 
-    const path = `${GOAL_API_ROUTES.leagueStandings(mappedId)}?season=${this.config.season}`;
-    const cacheKey = `standings:${mappedId}:${this.config.season}`;
-    const payload = await this.requestWithCache<unknown>(
-      path,
-      cacheKey,
-      this.config.cacheTtlSeconds.standings,
-    );
-    const items = extractArrayPayload<GoalApiStandingItem>(payload, [
-      'standings',
-      'table',
-      'rows',
-      'items',
-      'results',
-    ]);
+    const resolvedLeagueId = await this.resolveLeagueId(trimmed, competitionName);
+    if (!resolvedLeagueId) {
+      console.warn(
+        `[GoalApi] Unmapped competition "${trimmed}" (name="${competitionName ?? ''}") — skipping standings without tripping circuit breaker`,
+      );
+      return [];
+    }
 
-    return mapGoalApiStandings(items);
+    const path = `${GOAL_API_ROUTES.leagueStandings(resolvedLeagueId)}?season=${this.config.season}`;
+    const cacheKey = `standings:${resolvedLeagueId}:${this.config.season}`;
+
+    try {
+      const payload = await this.requestWithCache<unknown>(
+        path,
+        cacheKey,
+        this.config.cacheTtlSeconds.standings,
+      );
+      const items = extractArrayPayload<GoalApiStandingItem>(payload, [
+        'standings',
+        'table',
+        'rows',
+        'items',
+        'results',
+      ]);
+
+      return mapGoalApiStandings(items);
+    } catch (err) {
+      if (this.isHttp404Error(err)) {
+        console.warn(
+          `[GoalApi] Standings returned HTTP 404 for "${trimmed}" (resolvedLeagueId="${resolvedLeagueId}") — returning [] without tripping circuit breaker`,
+        );
+        return [];
+      }
+      throw err;
+    }
   }
 
   async healthCheck(): Promise<{ isHealthy: boolean; rateLimitRemaining: number | null }> {
@@ -1513,6 +1813,7 @@ export class GoalApiProvider implements DataProvider {
           const detail = await tryReadErrorEnvelope(response);
           throw new NonRetryableProviderError(
             `[GoalApi] Upstream rate limit exceeded (HTTP 429)${detail ? `: ${detail}` : ''}`,
+            429,
           );
         }
 
@@ -1520,6 +1821,7 @@ export class GoalApiProvider implements DataProvider {
           const detail = await tryReadErrorEnvelope(response);
           throw new NonRetryableProviderError(
             `[GoalApi] Authentication failed (HTTP ${response.status})${detail ? `: ${detail}` : ''}`,
+            response.status,
           );
         }
 
@@ -1529,7 +1831,7 @@ export class GoalApiProvider implements DataProvider {
             `[GoalApi] HTTP ${response.status} from ${path}${detail ? `: ${detail}` : ''}`,
           );
           if (response.status >= 400 && response.status < 500) {
-            throw new NonRetryableProviderError(err.message);
+            throw new NonRetryableProviderError(err.message, response.status);
           }
           throw err;
         }

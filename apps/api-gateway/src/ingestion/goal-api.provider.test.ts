@@ -300,6 +300,27 @@ describe('Goal API Mapping Helpers', () => {
     });
     assert.equal(flatPostponed.status, MatchStatus.POSTPONED);
 
+    const finishedOverLegacyLive = mapGoalApiMatchToRawMatch({
+      id: 'flat-fin-1',
+      matchStatus: 'LIVE',
+      matchPeriod: 'FINISHED',
+      match_live: true,
+      matchElapsed: 90,
+      homeTeamName: 'Home FC',
+      awayTeamName: 'Away FC',
+      leagueName: 'Premier League',
+    } as unknown as GoalApiMatchItem);
+    assert.equal(finishedOverLegacyLive.status, MatchStatus.FULL_TIME);
+
+    const legacyLiveFallback = mapGoalApiMatchToRawMatch({
+      id: 'flat-legacy-live',
+      match_live: 1,
+      homeTeamName: 'Home FC',
+      awayTeamName: 'Away FC',
+      leagueName: 'Premier League',
+    } as unknown as GoalApiMatchItem);
+    assert.equal(legacyLiveFallback.status, MatchStatus.FIRST_HALF);
+
     const flatFixture = mapGoalApiMatchToRawFixture({
       id: 'flat-fix-1',
       kickoffUtc: '2026-12-14T20:00:00.000Z',
@@ -455,6 +476,7 @@ describe('GoalApiProvider', () => {
     const provider = new GoalApiProvider({
       apiKey: 'goal-secret-key',
       competitionIds: ['PL'],
+      filterCompetitions: true,
       redisClient: null,
       nowFn: () => now,
       fetchFn: async (_input, init) => {
@@ -630,6 +652,7 @@ describe('GoalApiProvider', () => {
     const provider = new GoalApiProvider({
       apiKey: 'goal-key',
       competitionIds: ['PL'],
+      filterCompetitions: true,
       season: 2026,
       maxRetries: 0,
       redisClient: null,
@@ -683,6 +706,97 @@ describe('GoalApiProvider', () => {
     assert.ok(requestedUrls.some((u) => u.includes('/standings/PL?season=2026')));
     assert.equal(standings.length, 1);
     assert.equal(standings[0]?.teamProvId, 'ars-1');
+  });
+
+  it('resolves league codes to GOAL API IDs via cached /v1/leagues and returns [] on unmapped or 404', async () => {
+    let leaguesCalls = 0;
+    const requestedUrls: string[] = [];
+    let now = 1_700_000_000_000;
+
+    const provider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      season: 2026,
+      maxRetries: 0,
+      redisClient: null,
+      nowFn: () => now,
+      fetchFn: async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.endsWith('/leagues')) {
+          leaguesCalls++;
+          return createJsonResponse({
+            success: true,
+            data: [
+              { id: 'lg-pl-1', apiId: 39, code: 'EPL', name: 'Premier League', countryName: 'England' },
+              { id: 'lg-ru-1', apiId: 235, code: 'RPL', name: 'Premier League', countryName: 'Russia' },
+              { id: 'lg-ll-1', apiId: 140, code: 'PD', name: 'La Liga', countryName: 'Spain' },
+              { id: 'lg-sa-1', apiId: 135, code: 'SA', name: 'Serie A', countryName: 'Italy' },
+              { id: 'lg-bl-1', apiId: 78, code: 'BL', name: 'Bundesliga', countryName: 'Germany' },
+              { id: 'lg-l1-1', apiId: 61, code: 'L1', name: 'Ligue 1', countryName: 'France' },
+              { id: 'lg-cl-1', apiId: 2, code: 'UCL', name: 'UEFA Champions League' },
+              { id: 'lg-404', code: 'NF404', name: 'Missing Table League' },
+            ],
+          });
+        }
+        if (url.includes('/standings/lg-pl-1')) {
+          return createJsonResponse({
+            success: true,
+            data: [
+              {
+                position: 1,
+                team: { id: 'ars-1', name: 'Arsenal' },
+                played: 10,
+                won: 8,
+                drawn: 1,
+                lost: 1,
+                goalsFor: 24,
+                goalsAgainst: 8,
+                points: 25,
+                form: 'WWWWW',
+              },
+            ],
+          });
+        }
+        if (url.includes('/standings/lg-404')) {
+          return createJsonResponse({ success: false, message: 'Not found' }, 404);
+        }
+        return createJsonResponse({ success: true, data: [] });
+      },
+    });
+
+    assert.equal(await provider.resolveLeagueId('PL'), 'lg-pl-1');
+    assert.equal(await provider.resolveLeagueId('LL'), 'lg-ll-1');
+    assert.equal(await provider.resolveLeagueId('SA'), 'lg-sa-1');
+    assert.equal(await provider.resolveLeagueId('BL1'), 'lg-bl-1');
+    assert.equal(await provider.resolveLeagueId('FL1'), 'lg-l1-1');
+    assert.equal(await provider.resolveLeagueId('CL'), 'lg-cl-1');
+    assert.equal(await provider.resolveLeagueId('UNMAPPED_XYZ'), null);
+    assert.equal(leaguesCalls, 1, 'league catalog must be cached in memory');
+
+    const plStandings = await provider.fetchStandings('PL');
+    assert.equal(plStandings.length, 1);
+    assert.equal(plStandings[0]?.teamName, 'Arsenal');
+
+    const unmappedStandings = await provider.fetchStandings('UNMAPPED_XYZ');
+    assert.deepEqual(unmappedStandings, []);
+    assert.equal(
+      requestedUrls.some((u) => u.includes('/standings/UNMAPPED_XYZ')),
+      false,
+      'unmapped competition must not hit /standings',
+    );
+
+    const notFoundStandings = await provider.fetchStandings('NF404');
+    assert.deepEqual(notFoundStandings, []);
+
+    // Catalog stays cached within 24h TTL
+    now += 60 * 60 * 1000;
+    assert.equal(await provider.resolveLeagueId('PL'), 'lg-pl-1');
+    assert.equal(leaguesCalls, 1);
+
+    // Catalog refreshes after 24h TTL
+    now += 24 * 60 * 60 * 1000;
+    assert.equal(await provider.resolveLeagueId('PL'), 'lg-pl-1');
+    assert.equal(leaguesCalls, 2);
   });
 
   it('calls official v1 fixture subresources, leagues, teams, players, and news routes', async () => {
@@ -826,6 +940,7 @@ describe('GoalApiProvider', () => {
     const provider = new GoalApiProvider({
       apiKey: 'goal-key',
       competitionIds: ['PL'],
+      filterCompetitions: true,
       maxRetries: 0,
       redisClient: null,
       nowFn: () => now,
@@ -1199,6 +1314,42 @@ describe('GoalApiProvider', () => {
     assert.equal(matches.length, 1);
     assert.equal(matches[0]?.providerId, 'succ-1');
   });
+
+  it('defaults filterCompetitions to false so all GOAL API leagues are ingested unless opted in', async () => {
+    const payload = {
+      success: true,
+      data: [
+        createSampleGoalApiMatch({
+          id: 'g-pl',
+          competition: { id: 'comp-pl', code: 'PL', name: 'Premier League' },
+        }),
+        createSampleGoalApiMatch({
+          id: 'g-seg',
+          competition: { id: 'comp-pt2', code: 'PT2', name: 'Segunda Liga' },
+        }),
+      ],
+    };
+
+    const unfiltered = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      redisClient: null,
+      fetchFn: async () => createJsonResponse(payload),
+    });
+    const allMatches = await unfiltered.fetchLiveMatches();
+    assert.equal(allMatches.length, 2, 'default filterCompetitions=false must keep all competitions');
+
+    const filtered = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      filterCompetitions: true,
+      redisClient: null,
+      fetchFn: async () => createJsonResponse(payload),
+    });
+    const onlyPl = await filtered.fetchLiveMatches();
+    assert.equal(onlyPl.length, 1);
+    assert.equal(onlyPl[0]?.providerId, 'g-pl');
+  });
 });
 
 describe('createDataProvider env-var gating & defaults', () => {
@@ -1208,10 +1359,17 @@ describe('createDataProvider env-var gating & defaults', () => {
     assert.equal(provider instanceof FallbackDataProvider, false);
   });
 
-  it('selects ApiFootballProvider primary when only API_FOOTBALL_KEY is set', () => {
+  it('selects ApiFootballProvider directly (no mock fallback) when only API_FOOTBALL_KEY is set', () => {
     const provider = createDataProvider({ API_FOOTBALL_KEY: 'af-key' });
     assert.equal(provider.name, 'api-football');
-    assert.equal(provider instanceof FallbackDataProvider, true);
+    assert.equal(provider instanceof FallbackDataProvider, false);
+
+    const withMock = createDataProvider({
+      API_FOOTBALL_KEY: 'af-key',
+      DATA_PROVIDER_FALLBACK_MOCK: 'true',
+    });
+    assert.equal(withMock.name, 'api-football');
+    assert.equal(withMock instanceof FallbackDataProvider, true);
   });
 
   it('ignores GOAL_API_KEY unless GOAL_API_ENABLED=true', () => {
@@ -1251,19 +1409,28 @@ describe('createDataProvider env-var gating & defaults', () => {
   });
 
   it('selects GoalApiProvider when DATA_PROVIDER=goal-api and GOAL_API_ENABLED=true', () => {
-    const direct = createDataProvider({
+    const defaultDirect = createDataProvider({
+      DATA_PROVIDER: 'goal-api',
+      GOAL_API_ENABLED: 'true',
+      GOAL_API_KEY: 'goal-key',
+    });
+    assert.equal(defaultDirect.name, 'goal-api');
+    assert.equal(defaultDirect instanceof GoalApiProvider, true);
+
+    const explicitNoFallback = createDataProvider({
       DATA_PROVIDER: 'goal-api',
       GOAL_API_ENABLED: 'true',
       GOAL_API_KEY: 'goal-key',
       DATA_PROVIDER_FALLBACK_MOCK: 'false',
     });
-    assert.equal(direct.name, 'goal-api');
-    assert.equal(direct instanceof GoalApiProvider, true);
+    assert.equal(explicitNoFallback.name, 'goal-api');
+    assert.equal(explicitNoFallback instanceof GoalApiProvider, true);
 
     const wrapped = createDataProvider({
       DATA_PROVIDER: 'goal-api',
       GOAL_API_ENABLED: 'true',
       GOAL_API_KEY: 'goal-key',
+      DATA_PROVIDER_FALLBACK_MOCK: 'true',
     });
     assert.equal(wrapped.name, 'goal-api');
     assert.equal(wrapped instanceof FallbackDataProvider, true);
@@ -1276,7 +1443,7 @@ describe('createDataProvider env-var gating & defaults', () => {
       GOAL_API_KEY: 'goal-key',
     });
     assert.equal(provider.name, 'goal-api');
-    assert.equal(provider instanceof FallbackDataProvider, true);
+    assert.equal(provider instanceof FallbackDataProvider, false);
   });
 
   it('keeps ApiFootballProvider primary in auto mode when both API_FOOTBALL_KEY and Goal API are enabled', () => {
@@ -1288,6 +1455,10 @@ describe('createDataProvider env-var gating & defaults', () => {
     });
     assert.equal(provider.name, 'api-football');
     assert.equal(provider instanceof FallbackDataProvider, true);
+    assert.deepEqual((provider as FallbackDataProvider).getProviderNames(), [
+      'api-football',
+      'goal-api',
+    ]);
   });
 
   it('preserves explicit mock and api-football modes', () => {

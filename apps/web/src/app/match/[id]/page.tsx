@@ -30,6 +30,7 @@ import {
 import {
   api,
   computePoissonWinProbabilities,
+  DEMO_MODE,
   reconcileMatchLineupsWithSquads,
   type MomentumTick,
   type TeamProfileResponse,
@@ -111,7 +112,12 @@ export default function MatchCenterPage() {
   const revealMatchScore = useLiveStore((s) => s.revealMatchScore);
   const scoresBlurred = spoilerMode && !isScoreRevealed;
 
-  const { data: detailData } = useQuery<{
+  const {
+    data: detailData,
+    isLoading: isDetailLoading,
+    isError: isDetailError,
+    refetch: refetchDetail,
+  } = useQuery<{
     detail: MatchDetailResponse;
     isDemo: boolean;
   }>({
@@ -120,39 +126,44 @@ export default function MatchCenterPage() {
       try {
         const res = await api.matches.getDetail(matchId);
         return { detail: res, isDemo: false };
-      } catch {
-        return { detail: getDemoMatchDetail(matchId), isDemo: true };
+      } catch (err) {
+        if (DEMO_MODE) {
+          return { detail: getDemoMatchDetail(matchId), isDemo: true };
+        }
+        throw err;
       }
     },
     refetchInterval: 20_000,
   });
 
-  const detail = detailData?.detail ?? getDemoMatchDetail(matchId);
-  const match = detail.match;
+  const detail = detailData?.detail ?? (DEMO_MODE ? getDemoMatchDetail(matchId) : null);
+  const match = detail?.match ?? null;
 
-  useCompetitionSocket(match.competitionId);
+  useCompetitionSocket(match?.competitionId);
 
-  const { data: homeProfile } = useQuery<TeamProfileResponse>({
-    queryKey: ['team', match.homeTeamId, 'profile'],
-    enabled: Boolean(match.homeTeamId),
+  const { data: homeProfile } = useQuery<TeamProfileResponse | null>({
+    queryKey: ['team', match?.homeTeamId, 'profile'],
+    enabled: Boolean(match?.homeTeamId),
     queryFn: async () => {
+      if (!match?.homeTeamId) return null;
       try {
         return await api.teams.getProfile(match.homeTeamId);
       } catch {
-        return getDemoTeamProfile(match.homeTeamId);
+        return DEMO_MODE ? getDemoTeamProfile(match.homeTeamId) : null;
       }
     },
     staleTime: 60_000,
   });
 
-  const { data: awayProfile } = useQuery<TeamProfileResponse>({
-    queryKey: ['team', match.awayTeamId, 'profile'],
-    enabled: Boolean(match.awayTeamId),
+  const { data: awayProfile } = useQuery<TeamProfileResponse | null>({
+    queryKey: ['team', match?.awayTeamId, 'profile'],
+    enabled: Boolean(match?.awayTeamId),
     queryFn: async () => {
+      if (!match?.awayTeamId) return null;
       try {
         return await api.teams.getProfile(match.awayTeamId);
       } catch {
-        return getDemoTeamProfile(match.awayTeamId);
+        return DEMO_MODE ? getDemoTeamProfile(match.awayTeamId) : null;
       }
     },
     staleTime: 60_000,
@@ -160,53 +171,95 @@ export default function MatchCenterPage() {
 
   const { data: probTicksQuery } = useQuery<ProbabilityTick[]>({
     queryKey: ['match', matchId, 'probability-ticks'],
+    enabled: Boolean(detail),
     queryFn: async () => {
       try {
         const ticks = await api.predictions.getProbabilityTicks(matchId);
         if (ticks.length > 0) return ticks;
-        return detail.probabilityTicks;
+        return detail?.probabilityTicks ?? [];
       } catch {
-        return detail.probabilityTicks;
+        return detail?.probabilityTicks ?? [];
       }
     },
   });
 
   const { data: momentumTicksQuery } = useQuery<MomentumTick[]>({
     queryKey: ['match', matchId, 'momentum-ticks'],
+    enabled: Boolean(detail),
     queryFn: async () => {
       try {
         const ticks = await api.predictions.getMomentum(matchId);
         if (ticks.length > 0) return ticks;
-        return getDemoMomentumTicks(matchId);
+        return DEMO_MODE ? getDemoMomentumTicks(matchId) : [];
       } catch {
-        return getDemoMomentumTicks(matchId);
+        return DEMO_MODE ? getDemoMomentumTicks(matchId) : [];
       }
     },
   });
 
   const { data: standingsQuery } = useQuery<StandingsResponse>({
-    queryKey: ['competition', match.competitionId, 'standings', 'match-tab'],
-    enabled: Boolean(match.competitionId),
+    queryKey: ['competition', match?.competitionId, 'standings', 'match-tab'],
+    enabled: Boolean(match?.competitionId),
     queryFn: async () => {
+      if (!match?.competitionId) {
+        return {
+          competition: match?.competition ?? {
+            id: '',
+            name: 'Competition',
+            shortName: 'Competition',
+            code: null,
+            countryId: null,
+            tier: 'TIER_1',
+            type: 'LEAGUE',
+            logoUrl: null,
+            isActive: true,
+            displayOrder: 1,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+          seasonName: 'Current',
+          groups: [],
+        };
+      }
       try {
         return await api.competitions.getStandings(match.competitionId);
       } catch {
-        return getDemoStandings(match.competitionId);
+        if (DEMO_MODE) {
+          return getDemoStandings(match.competitionId);
+        }
+        return {
+          competition: match.competition ?? {
+            id: match.competitionId,
+            name: 'Competition',
+            shortName: 'Competition',
+            code: null,
+            countryId: null,
+            tier: 'TIER_1',
+            type: 'LEAGUE',
+            logoUrl: null,
+            isActive: true,
+            displayOrder: 1,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+          seasonName: 'Current',
+          groups: [],
+        };
       }
     },
     staleTime: 30_000,
   });
 
-  const homeScore = overlay?.homeScore ?? match.homeScore;
-  const awayScore = overlay?.awayScore ?? match.awayScore;
-  const status = overlay?.status ?? match.status;
-  const minute = overlay?.minute ?? match.minute;
-  const addedTime = overlay?.addedTime ?? match.addedTime;
-  const stats = overlay?.stats ?? match.stats;
-  const predictions = overlay?.predictions ?? match.predictions;
+  const homeScore = overlay?.homeScore ?? match?.homeScore ?? 0;
+  const awayScore = overlay?.awayScore ?? match?.awayScore ?? 0;
+  const status = overlay?.status ?? match?.status ?? 'SCHEDULED';
+  const minute = overlay?.minute ?? match?.minute ?? null;
+  const addedTime = overlay?.addedTime ?? match?.addedTime ?? 0;
+  const stats = overlay?.stats ?? match?.stats ?? null;
+  const predictions = overlay?.predictions ?? match?.predictions;
 
   const events = useMemo<MatchEvent[]>(() => {
-    const base = detail.events ?? [];
+    const base = detail?.events ?? [];
     if (!overlay?.events || overlay.events.length === 0) return base;
     const seen = new Set(base.map((e) => e.id));
     const merged = [...base];
@@ -214,27 +267,27 @@ export default function MatchCenterPage() {
       if (!seen.has(ev.id)) merged.push(ev);
     }
     return merged.sort((a, b) => a.minute - b.minute || a.sortOrder - b.sortOrder);
-  }, [detail.events, overlay?.events]);
+  }, [detail?.events, overlay?.events]);
 
   const lineups = useMemo(
     () =>
       reconcileMatchLineupsWithSquads(
-        overlay?.lineups ?? match.lineups,
+        overlay?.lineups ?? match?.lineups ?? null,
         homeProfile?.squad ?? [],
         awayProfile?.squad ?? [],
-        homeProfile?.managerName ?? match.homeTeam?.managerName,
-        awayProfile?.managerName ?? match.awayTeam?.managerName,
+        homeProfile?.managerName ?? match?.homeTeam?.managerName,
+        awayProfile?.managerName ?? match?.awayTeam?.managerName,
         events,
       ),
     [
       overlay?.lineups,
-      match.lineups,
+      match?.lineups,
       homeProfile?.squad,
       awayProfile?.squad,
       homeProfile?.managerName,
       awayProfile?.managerName,
-      match.homeTeam?.managerName,
-      match.awayTeam?.managerName,
+      match?.homeTeam?.managerName,
+      match?.awayTeam?.managerName,
       events,
     ],
   );
@@ -271,24 +324,24 @@ export default function MatchCenterPage() {
   const probabilityTicks = useMemo<ProbabilityTick[]>(() => {
     if (liveProbTicks && liveProbTicks.length > 0) return liveProbTicks;
     if (probTicksQuery && probTicksQuery.length > 0) return probTicksQuery;
-    return detail.probabilityTicks;
-  }, [liveProbTicks, probTicksQuery, detail.probabilityTicks]);
+    return detail?.probabilityTicks ?? [];
+  }, [liveProbTicks, probTicksQuery, detail?.probabilityTicks]);
 
   const momentumTicks = useMemo<MomentumTick[]>(() => {
     if (liveMomentumTicks && liveMomentumTicks.length > 0) return liveMomentumTicks;
     if (momentumTicksQuery && momentumTicksQuery.length > 0) return momentumTicksQuery;
-    return getDemoMomentumTicks(matchId);
+    return DEMO_MODE ? getDemoMomentumTicks(matchId) : [];
   }, [liveMomentumTicks, momentumTicksQuery, matchId]);
 
   const latestMomentum = momentumTicks[momentumTicks.length - 1];
-  const homeName = homeProfile?.name || match.homeTeam?.name || 'Home Team';
-  const awayName = awayProfile?.name || match.awayTeam?.name || 'Away Team';
-  const homeShort = homeProfile?.shortName || match.homeTeam?.shortName || homeName;
-  const awayShort = awayProfile?.shortName || match.awayTeam?.shortName || awayName;
-  const homeCode = homeProfile?.code || match.homeTeam?.code || getTeamInitials(homeName, homeShort);
-  const awayCode = awayProfile?.code || match.awayTeam?.code || getTeamInitials(awayName, awayShort);
-  const homeElo = homeProfile?.currentElo ?? match.homeTeam?.currentElo ?? 1700;
-  const awayElo = awayProfile?.currentElo ?? match.awayTeam?.currentElo ?? 1700;
+  const homeName = homeProfile?.name || match?.homeTeam?.name || 'Home Team';
+  const awayName = awayProfile?.name || match?.awayTeam?.name || 'Away Team';
+  const homeShort = homeProfile?.shortName || match?.homeTeam?.shortName || homeName;
+  const awayShort = awayProfile?.shortName || match?.awayTeam?.shortName || awayName;
+  const homeCode = homeProfile?.code || match?.homeTeam?.code || getTeamInitials(homeName, homeShort);
+  const awayCode = awayProfile?.code || match?.awayTeam?.code || getTeamInitials(awayName, awayShort);
+  const homeElo = homeProfile?.currentElo ?? match?.homeTeam?.currentElo ?? 1700;
+  const awayElo = awayProfile?.currentElo ?? match?.awayTeam?.currentElo ?? 1700;
   const homeColor = getTeamAccentColor(homeName, homeShort, '#10B981');
   const awayColor = getTeamAccentColor(awayName, awayShort, '#38BDF8');
 
@@ -337,18 +390,100 @@ export default function MatchCenterPage() {
     if (standingsQuery && standingsQuery.groups.some((g) => g.rows.length > 0)) {
       return standingsQuery;
     }
-    if (Array.isArray(detail.standings) && detail.standings.length > 0) {
+    if (Array.isArray(detail?.standings) && detail.standings.length > 0) {
       return {
-        competition: match.competition ?? getDemoStandings(match.competitionId).competition,
+        competition: match?.competition ?? {
+          id: match?.competitionId ?? '',
+          name: 'Competition',
+          shortName: 'Competition',
+          code: null,
+          countryId: null,
+          tier: 'TIER_1',
+          type: 'LEAGUE',
+          logoUrl: null,
+          isActive: true,
+          displayOrder: 1,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
         seasonName: 'Current',
         groups: [{ groupName: null, rows: detail.standings }],
       };
     }
-    return standingsQuery ?? getDemoStandings(match.competitionId);
-  }, [standingsQuery, detail.standings, match.competition, match.competitionId]);
+    if (standingsQuery) {
+      return standingsQuery;
+    }
+    if (DEMO_MODE) {
+      return getDemoStandings(match?.competitionId ?? 'comp-epl');
+    }
+    return {
+      competition: match?.competition ?? {
+        id: match?.competitionId ?? '',
+        name: 'Competition',
+        shortName: 'Competition',
+        code: null,
+        countryId: null,
+        tier: 'TIER_1',
+        type: 'LEAGUE',
+        logoUrl: null,
+        isActive: true,
+        displayOrder: 1,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      seasonName: 'Current',
+      groups: [],
+    };
+  }, [standingsQuery, detail?.standings, match?.competition, match?.competitionId]);
   const isLive = isLiveMatchStatus(status);
   const isFinished = isFinishedMatchStatus(status);
   const hasStarted = isLive || isFinished;
+
+  if (!match) {
+    if (isDetailLoading) {
+      return (
+        <div className="stadium-surface rounded-xl p-10 text-center font-mono text-xs text-slate-400">
+          Loading match center...
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-4">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E2F27] bg-[#0E1713] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 text-emerald-400" />
+          Matches
+        </Link>
+        <div
+          role="alert"
+          className="stadium-surface flex flex-col items-center rounded-xl px-6 py-12 text-center"
+        >
+          <p className="text-sm font-semibold text-amber-200">
+            {isDetailError ? 'Live feed unavailable — check API Gateway' : 'Match not found'}
+          </p>
+          <div className="mt-4 flex items-center gap-2">
+            {isDetailError && (
+              <button
+                type="button"
+                onClick={() => void refetchDetail()}
+                className="rounded-lg border border-amber-500/40 bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+              >
+                Retry
+              </button>
+            )}
+            <Link
+              href="/"
+              className="rounded-lg border border-[#1E2F27] bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-500/40 hover:text-white"
+            >
+              Back to Scoreboard
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

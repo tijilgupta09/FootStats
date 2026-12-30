@@ -17,7 +17,12 @@ import {
   type ApiFootballFixtureResponseItem,
   type ApiFootballStandingsResponseItem,
 } from './api-football.provider';
-import { FallbackDataProvider } from './provider.factory';
+import {
+  FallbackDataProvider,
+  createDataProvider,
+  describeProviderSelection,
+  isCircuitBreakerFailure,
+} from './provider.factory';
 import type { DataProvider, RawFixture, RawMatchData, RawStandingRow } from './provider.interface';
 
 function createSampleFixtureItem(overrides: Partial<ApiFootballFixtureResponseItem> = {}): ApiFootballFixtureResponseItem {
@@ -465,5 +470,138 @@ describe('FallbackDataProvider', () => {
     assert.equal(r4[0]?.providerId, 'p-1');
     assert.equal(composite.name, 'primary');
     assert.equal(primaryCalls, 3);
+  });
+
+  it('defaults DATA_PROVIDER_FALLBACK_MOCK to false for non-mock providers and exposes selection summary', () => {
+    const directAf = createDataProvider({
+      DATA_PROVIDER: 'api-football',
+      API_FOOTBALL_KEY: 'af-key',
+    });
+    assert.equal(directAf instanceof FallbackDataProvider, false);
+    const directSummary = describeProviderSelection(directAf, {
+      DATA_PROVIDER: 'api-football',
+      API_FOOTBALL_KEY: 'af-key',
+    });
+    assert.equal(directSummary.activeProvider, 'api-football');
+    assert.equal(directSummary.fallbackMock, false);
+    assert.equal(directSummary.mockEligible, false);
+
+    const optInMock = createDataProvider({
+      DATA_PROVIDER: 'api-football',
+      API_FOOTBALL_KEY: 'af-key',
+      DATA_PROVIDER_FALLBACK_MOCK: 'true',
+    });
+    assert.equal(optInMock instanceof FallbackDataProvider, true);
+    const mockSummary = describeProviderSelection(optInMock, {
+      DATA_PROVIDER: 'api-football',
+      API_FOOTBALL_KEY: 'af-key',
+      DATA_PROVIDER_FALLBACK_MOCK: 'true',
+    });
+    assert.equal(mockSummary.fallbackMock, true);
+    assert.equal(mockSummary.mockEligible, true);
+  });
+
+  it('does NOT count HTTP 404/400 as circuit-breaker failures and isolates standings from live', async () => {
+    assert.equal(isCircuitBreakerFailure(Object.assign(new Error('HTTP 404 from /x'), { statusCode: 404 })), false);
+    assert.equal(isCircuitBreakerFailure(Object.assign(new Error('HTTP 400 from /x'), { statusCode: 400 })), false);
+    assert.equal(isCircuitBreakerFailure(Object.assign(new Error('HTTP 429 from /x'), { statusCode: 429 })), true);
+    assert.equal(isCircuitBreakerFailure(Object.assign(new Error('HTTP 503 from /x'), { statusCode: 503 })), true);
+    assert.equal(isCircuitBreakerFailure(new Error('network ECONNRESET')), true);
+
+    let standingsStatus = 404;
+    let primaryLiveCalls = 0;
+    let primaryStandingsCalls = 0;
+
+    const primary: DataProvider = {
+      name: 'primary',
+      priority: 10,
+      fetchLiveMatches: async () => {
+        primaryLiveCalls++;
+        return [
+          {
+            providerId: 'live-1',
+            providerName: 'primary',
+            status: '1H',
+            minute: 22,
+            addedTime: 0,
+            homeTeamProvId: '1',
+            homeTeamName: 'A',
+            awayTeamProvId: '2',
+            awayTeamName: 'B',
+            competitionProvId: '39',
+            competitionName: 'PL',
+            homeScore: 1,
+            awayScore: 0,
+            homeHtScore: null,
+            awayHtScore: null,
+            kickoffAt: '2026-12-14T15:00:00Z',
+          },
+        ];
+      },
+      fetchFixtures: async () => [],
+      fetchStandings: async () => {
+        primaryStandingsCalls++;
+        const err = new Error(`[Primary] HTTP ${standingsStatus} from /standings`) as Error & {
+          statusCode?: number;
+        };
+        err.statusCode = standingsStatus;
+        throw err;
+      },
+      healthCheck: async () => ({ isHealthy: true, rateLimitRemaining: 50 }),
+    };
+
+    const secondary: DataProvider = {
+      name: 'mock',
+      priority: 999,
+      fetchLiveMatches: async () => [],
+      fetchFixtures: async () => [],
+      fetchStandings: async () => [
+        {
+          teamProvId: 'mock-1',
+          teamName: 'Mock FC',
+          position: 1,
+          played: 1,
+          won: 1,
+          drawn: 0,
+          lost: 0,
+          goalsFor: 1,
+          goalsAgainst: 0,
+          points: 3,
+          form: 'W',
+        },
+      ],
+      healthCheck: async () => ({ isHealthy: true, rateLimitRemaining: null }),
+    };
+
+    const composite = new FallbackDataProvider([primary, secondary], {
+      circuitFailureThreshold: 2,
+      circuitResetMs: 60_000,
+    });
+
+    // Repeated 404s on fetchStandings must NEVER open standings circuit
+    await composite.fetchStandings('PL');
+    await composite.fetchStandings('PL');
+    await composite.fetchStandings('PL');
+    assert.equal(primaryStandingsCalls, 3);
+    assert.equal(composite.name, 'primary');
+
+    // Repeated 400s on fetchStandings also do not trip circuit
+    standingsStatus = 400;
+    await composite.fetchStandings('PL');
+    assert.equal(primaryStandingsCalls, 4);
+
+    // Repeated 500s open ONLY the standings circuit
+    standingsStatus = 500;
+    await composite.fetchStandings('PL');
+    await composite.fetchStandings('PL');
+    const callsWhenOpened = primaryStandingsCalls;
+    await composite.fetchStandings('PL');
+    assert.equal(primaryStandingsCalls, callsWhenOpened, 'standings circuit should be open');
+
+    // fetchLiveMatches MUST remain completely unaffected and keep calling primary
+    const live = await composite.fetchLiveMatches();
+    assert.equal(primaryLiveCalls, 1);
+    assert.equal(live[0]?.providerId, 'live-1');
+    assert.equal(composite.name, 'primary');
   });
 });

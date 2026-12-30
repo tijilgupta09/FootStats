@@ -9,25 +9,89 @@
 //
 
 import { Worker, Queue, type Job } from 'bullmq';
+import { queryOne } from '@footstats/db';
 import { config } from '../config';
 import { QueueNames, KafkaTopics, RedisChannels, GOAL_EVENTS, CARD_EVENTS } from '@footstats/shared-types';
 import type { DataProvider, RawMatchData, RawMatchEvent } from './provider.interface';
 import { detectDeltas, updateHotCache, updateLiveMatchSet, type MatchDelta } from './state-diff';
 import { publishMessage } from '../infra/kafka';
 import { getRedis } from '../infra/redis';
-import { upsertLiveMatch, type MatchStateDeltaPayload } from './consumers';
+import { upsertLiveMatchDetailed, type MatchStateDeltaPayload } from './consumers';
 
-const POLL_INTERVAL_MS = 5_000;   // 5 seconds
-const STALE_CLEANUP_MS = 300_000; // 5 minutes — remove stale match hashes
+const DEFAULT_IDLE_INTERVAL_MS = 300_000;
 const persistedMatches = new Set<string>();
 
+type PollMode = 'active' | 'pre-kickoff' | 'idle';
+
+function parseIntervalEnv(raw: string | undefined): number | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(parsed) && parsed >= 1_000 ? parsed : undefined;
+}
+
+export function resolveLivePollIntervalMs(
+  providerName: string,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const override = parseIntervalEnv(env['LIVE_POLL_INTERVAL_MS']);
+  if (override !== undefined) return override;
+
+  switch (providerName.trim().toLowerCase()) {
+    case 'mock':
+      return 5_000;
+    case 'goal-api':
+      return 90_000;
+    case 'api-football':
+      return 600_000;
+    default:
+      return 90_000;
+  }
+}
+
+export function resolveLivePollIdleIntervalMs(
+  providerName: string,
+  activeIntervalMs: number,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const override = parseIntervalEnv(env['LIVE_POLL_IDLE_INTERVAL_MS']);
+  if (override !== undefined) {
+    return Math.max(activeIntervalMs, override);
+  }
+  if (providerName.trim().toLowerCase() === 'mock') {
+    return activeIntervalMs;
+  }
+  return Math.max(activeIntervalMs, DEFAULT_IDLE_INTERVAL_MS);
+}
+
+async function hasUpcomingKickoffSoon(): Promise<boolean> {
+  try {
+    const row = await queryOne<{ id: string }>(
+      `SELECT id
+       FROM matches
+       WHERE status IN ('SCHEDULED', 'TBD', 'WARMUP', 'TOSS')
+         AND kickoff_at >= NOW() - INTERVAL '5 minutes'
+         AND kickoff_at <= NOW() + INTERVAL '15 minutes'
+       LIMIT 1`,
+      [],
+    );
+    return Boolean(row);
+  } catch (err) {
+    console.warn('[LivePoller] Upcoming kickoff check failed:', (err as Error).message);
+    return false;
+  }
+}
+
 /**
- * Create and start the live polling worker.
- * Uses BullMQ's repeatable jobs for reliable, exactly-once scheduling.
+ * Create and start the adaptive live polling worker.
+ * Uses self-scheduled BullMQ delayed jobs with provider-aware intervals and idle backoff.
  */
 export async function startLivePollerWorker(
   provider: DataProvider,
-): Promise<{ worker: Worker; queue: Queue }> {
+): Promise<{ worker: Worker; queue: Queue; activeIntervalMs: number; idleIntervalMs: number }> {
+  const activeIntervalMs = resolveLivePollIntervalMs(provider.name);
+  const idleIntervalMs = resolveLivePollIdleIntervalMs(provider.name, activeIntervalMs);
+  let lastMode: PollMode = 'active';
+
   const connection = {
     host: config.redis.host,
     port: config.redis.port,
@@ -36,44 +100,79 @@ export async function startLivePollerWorker(
 
   const queue = new Queue(QueueNames.LIVE_POLL, { connection });
 
-  // Remove any existing repeatable jobs before adding a new one
+  // Clean existing repeatable and stale delayed/waiting jobs before starting fresh
   const existing = await queue.getRepeatableJobs();
   for (const job of existing) {
     await queue.removeRepeatableByKey(job.key);
   }
+  await queue.drain(true);
 
-  // Schedule repeatable job
-  await queue.add(
-    'poll-live',
-    { providerName: provider.name },
-    {
-      repeat: { every: POLL_INTERVAL_MS },
-      removeOnComplete: { count: 10 },
-      removeOnFail: { count: 50 },
-    },
-  );
+  const scheduleNext = async (delayMs: number, mode: PollMode): Promise<void> => {
+    if (mode !== lastMode) {
+      console.log(
+        `[LivePoller] Adaptive mode transition: ${lastMode} -> ${mode} (nextDelayMs=${delayMs})`,
+      );
+      lastMode = mode;
+    }
+    await queue.add(
+      'poll-live',
+      { providerName: provider.name, mode },
+      {
+        delay: Math.max(0, delayMs),
+        removeOnComplete: { count: 10 },
+        removeOnFail: { count: 50 },
+      },
+    );
+  };
 
-  // Create the worker that processes poll jobs
+  // Create the worker that processes adaptive poll jobs
   const worker = new Worker(
     QueueNames.LIVE_POLL,
     async (job: Job) => {
-      return await processPollJob(job, provider);
+      let nextDelayMs = idleIntervalMs;
+      let nextMode: PollMode = 'idle';
+      try {
+        const result = await processPollJob(job, provider, activeIntervalMs);
+        if (result.fetchedCount > 0) {
+          nextDelayMs = activeIntervalMs;
+          nextMode = 'active';
+        } else if (await hasUpcomingKickoffSoon()) {
+          nextDelayMs = activeIntervalMs;
+          nextMode = 'pre-kickoff';
+        } else {
+          nextDelayMs = idleIntervalMs;
+          nextMode = 'idle';
+        }
+        return result;
+      } finally {
+        await scheduleNext(nextDelayMs, nextMode).catch((err) => {
+          console.error('[LivePoller] Failed to schedule next poll job:', (err as Error).message);
+        });
+      }
     },
     {
       connection,
-      concurrency: 1, // Must be 1 — sequential polling
-      limiter: {
-        max: 1,
-        duration: POLL_INTERVAL_MS,
-      },
+      concurrency: 1,
     },
   );
 
   worker.on('completed', (job) => {
-    const rv = job?.returnvalue as Record<string, number> | undefined;
-    if (rv && (rv['deltaCount'] ?? 0) > 0) {
+    const rv = job?.returnvalue as
+      | {
+          fetchedCount?: number;
+          deltaCount?: number;
+          persistedCount?: number;
+          skippedCount?: number;
+          skipReasons?: Record<string, number>;
+        }
+      | undefined;
+    if (rv) {
+      const reasons =
+        rv.skipReasons && Object.keys(rv.skipReasons).length > 0
+          ? ` skipReasons=${JSON.stringify(rv.skipReasons)}`
+          : '';
       console.log(
-        `[LivePoller] ✓ Poll #${job?.id}: ${rv['totalMatches']} matches, ${rv['deltaCount']} deltas detected`,
+        `[LivePoller] Poll #${job?.id}: fetchedCount=${rv.fetchedCount ?? 0} deltaCount=${rv.deltaCount ?? 0} persistedCount=${rv.persistedCount ?? 0} skippedCount=${rv.skippedCount ?? 0}${reasons}`,
       );
     }
   });
@@ -82,21 +181,32 @@ export async function startLivePollerWorker(
     console.error(`[LivePoller] ✗ Poll #${job?.id} failed:`, err.message);
   });
 
-  console.log(`[LivePoller] Worker started (provider: ${provider.name}, interval: ${POLL_INTERVAL_MS}ms)`);
-  return { worker, queue };
+  await scheduleNext(0, 'active');
+
+  console.log(
+    `[LivePoller] Worker started (provider: ${provider.name}, activeIntervalMs: ${activeIntervalMs}, idleIntervalMs: ${idleIntervalMs})`,
+  );
+  return { worker, queue, activeIntervalMs, idleIntervalMs };
 }
 
 /**
  * Core poll job handler.
  * 1. Fetch live matches from provider
  * 2. Run state diffing
- * 3. Publish deltas to Kafka
+ * 3. Publish deltas to Kafka & persist unseen matches
  * 4. Update Redis hot cache + live match set
  */
 async function processPollJob(
-  job: Job,
+  _job: Job,
   provider: DataProvider,
-): Promise<{ totalMatches: number; deltaCount: number }> {
+  activeIntervalMs: number,
+): Promise<{
+  fetchedCount: number;
+  deltaCount: number;
+  persistedCount: number;
+  skippedCount: number;
+  skipReasons: Record<string, number>;
+}> {
   const startTime = Date.now();
 
   // 1. Fetch live matches from provider
@@ -105,7 +215,6 @@ async function processPollJob(
     matches = await provider.fetchLiveMatches();
   } catch (err) {
     console.error(`[LivePoller] Provider ${provider.name} fetch failed:`, err);
-    // Record health issue
     const redis = getRedis();
     await redis.set(
       `provider:health:${provider.name}`,
@@ -118,10 +227,19 @@ async function processPollJob(
 
   // 2. Detect state changes via hash diffing
   const deltas = await detectDeltas(matches);
+  let persistedCount = 0;
+  let skippedCount = 0;
+  const skipReasons: Record<string, number> = {};
 
   // 3. Process each delta
   for (const delta of deltas) {
-    await processDelta(delta);
+    const outcome = await processDelta(delta);
+    if (outcome.persisted) {
+      persistedCount++;
+    } else if (outcome.skipReason) {
+      skippedCount++;
+      skipReasons[outcome.skipReason] = (skipReasons[outcome.skipReason] ?? 0) + 1;
+    }
   }
 
   // 4. Update the live match set in Redis (exclude finished matches)
@@ -136,23 +254,32 @@ async function processPollJob(
   }
 
   const elapsed = Date.now() - startTime;
-  if (elapsed > POLL_INTERVAL_MS * 0.8) {
-    console.warn(`[LivePoller] Poll took ${elapsed}ms — approaching interval of ${POLL_INTERVAL_MS}ms`);
+  if (elapsed > activeIntervalMs * 0.8) {
+    console.warn(`[LivePoller] Poll took ${elapsed}ms — approaching active interval of ${activeIntervalMs}ms`);
   }
 
-  return { totalMatches: matches.length, deltaCount: deltas.length };
+  return {
+    fetchedCount: matches.length,
+    deltaCount: deltas.length,
+    persistedCount,
+    skippedCount,
+    skipReasons,
+  };
 }
 
 /**
  * Process a single match delta:
  * - Publish raw telemetry to Kafka
- * - Publish state delta to Kafka
- * - Publish individual events to Kafka
- * - Trigger ML inference for state-altering events
+ * - Persist unseen live matches synchronously before events/ML triggers fire
+ * - Publish state delta, events, and ML triggers to Kafka
  * - Publish to Redis pub/sub for WebSocket bridge
  */
-async function processDelta(delta: MatchDelta): Promise<void> {
+async function processDelta(
+  delta: MatchDelta,
+): Promise<{ persisted: boolean; skipReason?: string }> {
   const { matchData, matchProviderId, isNewMatch } = delta;
+  let persisted = false;
+  let skipReason: string | undefined;
 
   // ─── Kafka: Raw Telemetry ─────────────────────────────────
   await publishMessage(
@@ -191,13 +318,19 @@ async function processDelta(delta: MatchDelta): Promise<void> {
   // Ensure new live matches are persisted in PostgreSQL before events/ML triggers fire
   if (isNewMatch || !persistedMatches.has(matchProviderId)) {
     try {
-      const internalId = await upsertLiveMatch(stateDeltaPayload);
-      if (internalId) {
+      const result = await upsertLiveMatchDetailed(stateDeltaPayload);
+      if (result.id) {
         persistedMatches.add(matchProviderId);
+        persisted = true;
+      } else {
+        skipReason = result.skipReason ?? 'upsert_returned_null';
       }
     } catch (err) {
+      skipReason = `db_error:${(err as Error).message.slice(0, 60)}`;
       console.error(`[LivePoller] Failed to upsert live match ${matchProviderId}:`, err);
     }
+  } else {
+    persisted = true;
   }
 
   if (['FT', 'AET', 'AP'].includes(matchData.status)) {
@@ -228,7 +361,6 @@ async function processDelta(delta: MatchDelta): Promise<void> {
   }
 
   // ─── Kafka: ML Inference Trigger ──────────────────────────
-  // Trigger ML recalculation for state-altering events
   const hasStateAlteringEvent = matchData.events?.some(
     (e) => GOAL_EVENTS.has(e.eventType as any) || CARD_EVENTS.has(e.eventType as any),
   );
@@ -285,6 +417,8 @@ async function processDelta(delta: MatchDelta): Promise<void> {
       JSON.stringify(flashPayload),
     );
   }
+
+  return { persisted, skipReason };
 }
 
 /**

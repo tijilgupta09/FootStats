@@ -45,6 +45,7 @@ import {
 } from '@footstats/shared-types';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+export const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
 
 /** Momentum & territorial pressure tick returned by /api/v1/predictions/momentum/:id. */
 export interface MomentumTick {

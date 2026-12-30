@@ -3,18 +3,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  AlertTriangle,
   Calendar,
   ChevronDown,
   ChevronRight,
   Flame,
   Globe,
+  RefreshCw,
   Search,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { CompetitionMatchGroup, MatchSummary } from '@footstats/shared-types';
-import { api } from '@/lib/api';
+import { api, DEMO_MODE } from '@/lib/api';
 import { getDemoCompetitionGroupsForDate } from '@/lib/demo-telemetry';
-import { useLiveStore } from '@/store/useLiveStore';
+import { computeUnifiedLiveCount, useLiveStore } from '@/store/useLiveStore';
 import { SpotlightMatchCard } from '@/components/ui/SpotlightMatchCard';
 import {
   cn,
@@ -152,53 +154,54 @@ export default function MatchdayScoreboardPage() {
 
   const dateKey = useMemo(() => getDateKeyWithOffset(dateOffset), [dateOffset]);
 
-  const { data: fetchedGroups, isFetching } = useQuery<{
-    groups: CompetitionMatchGroup[];
-    source: 'live' | 'simulation';
-  }>({
-    queryKey: ['matches', 'scoreboard', dateOffset, dateKey],
+  // Shared live query key ['matches', 'live'] so BroadcastHeader & scoreboard stay unified
+  const liveQuery = useQuery<CompetitionMatchGroup[]>({
+    queryKey: ['matches', 'live'],
     queryFn: async () => {
       try {
-        if (dateOffset === 0) {
-          const [liveRes, todayRes] = await Promise.allSettled([
-            api.matches.getLive(),
-            api.matches.getByDate(dateKey),
-          ]);
-          const liveGroups = liveRes.status === 'fulfilled' ? liveRes.value : [];
-          const todayGroups = todayRes.status === 'fulfilled' ? todayRes.value : [];
-          const merged = mergeCompetitionGroups(liveGroups, todayGroups);
-          if (merged.length > 0) {
-            return { groups: merged, source: 'live' };
-          }
-          return {
-            groups: getDemoCompetitionGroupsForDate(0),
-            source: 'simulation',
-          };
+        const res = await api.matches.getLive();
+        if (DEMO_MODE && res.length === 0) {
+          return getDemoCompetitionGroupsForDate(0);
         }
+        return res;
+      } catch (err) {
+        if (DEMO_MODE) {
+          return getDemoCompetitionGroupsForDate(0);
+        }
+        throw err;
+      }
+    },
+    refetchInterval: 15_000,
+    staleTime: 10_000,
+  });
 
+  const dateQuery = useQuery<CompetitionMatchGroup[]>({
+    queryKey: ['matches', 'by-date', dateKey],
+    queryFn: async () => {
+      try {
         const res = await api.matches.getByDate(dateKey);
-        if (res && res.length > 0) {
-          return { groups: res, source: 'live' };
+        if (DEMO_MODE && res.length === 0) {
+          return getDemoCompetitionGroupsForDate(dateOffset);
         }
-        return {
-          groups: getDemoCompetitionGroupsForDate(dateOffset),
-          source: 'simulation',
-        };
-      } catch {
-        return {
-          groups: getDemoCompetitionGroupsForDate(dateOffset),
-          source: 'simulation',
-        };
+        return res;
+      } catch (err) {
+        if (DEMO_MODE) {
+          return getDemoCompetitionGroupsForDate(dateOffset);
+        }
+        throw err;
       }
     },
     refetchInterval: dateOffset === 0 ? 15_000 : 60_000,
   });
 
+  const isFetching = (dateOffset === 0 && liveQuery.isFetching) || dateQuery.isFetching;
+  const isFeedUnavailable =
+    !DEMO_MODE &&
+    (dateOffset === 0 ? liveQuery.isError && dateQuery.isError : dateQuery.isError);
+
   useEffect(() => {
-    if (fetchedGroups) {
-      setDataSource(fetchedGroups.source);
-    }
-  }, [fetchedGroups, setDataSource]);
+    setDataSource(DEMO_MODE ? 'simulation' : 'live');
+  }, [setDataSource]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -209,7 +212,25 @@ export default function MatchdayScoreboardPage() {
   }, [pruneExpiredFlashes]);
 
   const groups = useMemo<CompetitionMatchGroup[]>(() => {
-    const raw = fetchedGroups?.groups ?? getDemoCompetitionGroupsForDate(dateOffset);
+    let raw: CompetitionMatchGroup[];
+    if (dateOffset === 0) {
+      const merged = mergeCompetitionGroups(liveQuery.data ?? [], dateQuery.data ?? []);
+      raw =
+        merged.length > 0
+          ? merged
+          : DEMO_MODE
+            ? getDemoCompetitionGroupsForDate(0)
+            : [];
+    } else {
+      const dayGroups = dateQuery.data ?? [];
+      raw =
+        dayGroups.length > 0
+          ? dayGroups
+          : DEMO_MODE
+            ? getDemoCompetitionGroupsForDate(dateOffset)
+            : [];
+    }
+
     return raw.map((group) => ({
       ...group,
       matches: group.matches.map((m): MatchSummary => {
@@ -232,7 +253,7 @@ export default function MatchdayScoreboardPage() {
         };
       }),
     }));
-  }, [fetchedGroups, matchOverrides, dateOffset]);
+  }, [dateOffset, liveQuery.data, dateQuery.data, matchOverrides]);
 
   const filteredGroups = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -263,12 +284,10 @@ export default function MatchdayScoreboardPage() {
       .filter((g) => g.matches.length > 0);
   }, [groups, selectedLeague, statusFilter, searchTerm]);
 
-  const totalLiveCount = useMemo(() => {
-    return groups.reduce(
-      (sum, g) => sum + g.matches.filter((m) => isLiveMatchStatus(m.status)).length,
-      0,
-    );
-  }, [groups]);
+  const totalLiveCount = useMemo(
+    () => computeUnifiedLiveCount(liveQuery.data, matchOverrides),
+    [liveQuery.data, matchOverrides],
+  );
 
   const totalFixtureCount = useMemo(() => {
     return filteredGroups.reduce((sum, g) => sum + g.matches.length, 0);
@@ -454,27 +473,113 @@ export default function MatchdayScoreboardPage() {
         </section>
       )}
 
+      {/* Non-intrusive Error Banner when API Gateway is unreachable */}
+      {isFeedUnavailable && (
+        <section
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            Live feed unavailable — check API Gateway
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void liveQuery.refetch();
+              void dateQuery.refetch();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-[#08100D] px-3 py-1 font-mono text-[11px] font-semibold text-amber-200 transition-colors hover:bg-amber-500/20"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Retry
+          </button>
+        </section>
+      )}
+
       {/* Collapsible Competition Scoreboard Groups */}
-      {isFetching && groups.length === 0 ? (
+      {isFetching && groups.length === 0 && !isFeedUnavailable ? (
         <div className="stadium-surface rounded-xl p-10 text-center font-mono text-xs text-slate-400">
           Loading matchday fixtures...
         </div>
       ) : filteredGroups.length === 0 ? (
-        <div className="stadium-surface rounded-xl p-10 text-center">
-          <p className="text-sm font-semibold text-slate-200">
-            No matches found for this filter.
+        <div className="stadium-surface flex flex-col items-center rounded-xl px-6 py-12 text-center">
+          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-[#1E2F27] bg-[#08100D] text-emerald-400">
+            <Calendar className="h-5 w-5" />
+          </div>
+          <p className="text-base font-semibold text-white">
+            {isFeedUnavailable
+              ? 'No matches loaded while API Gateway is offline'
+              : statusFilter === 'LIVE'
+                ? 'No live matches in progress'
+                : dateOffset === -1
+                  ? 'No finished matches recorded for Yesterday'
+                  : dateOffset === 1
+                    ? 'No upcoming matches scheduled for Tomorrow'
+                    : 'No matches found for this filter'}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedLeague('ALL');
-              setStatusFilter('ALL');
-              setSearchTerm('');
-            }}
-            className="mt-3 rounded-lg border border-[#1E2F27] bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-500/40 hover:text-white"
-          >
-            Reset Filters
-          </button>
+          <p className="mt-1 max-w-md text-xs text-slate-400">
+            {isFeedUnavailable
+              ? 'Verify the API Gateway service is running and try again.'
+              : 'Switch matchday or status filter to browse recent results and upcoming fixtures.'}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            {statusFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('ALL')}
+                className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25"
+              >
+                All
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleDateTabSelect(-1)}
+              className={cn(
+                'rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors',
+                dateOffset === -1
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                  : 'border-[#1E2F27] bg-[#08100D] text-slate-200 hover:border-emerald-500/40 hover:text-white',
+              )}
+            >
+              Yesterday
+            </button>
+            {dateOffset !== 0 && (
+              <button
+                type="button"
+                onClick={() => handleDateTabSelect(0)}
+                className="rounded-lg border border-[#1E2F27] bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-500/40 hover:text-white"
+              >
+                Today
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleDateTabSelect(1)}
+              className={cn(
+                'rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors',
+                dateOffset === 1
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                  : 'border-[#1E2F27] bg-[#08100D] text-slate-200 hover:border-emerald-500/40 hover:text-white',
+              )}
+            >
+              Tomorrow
+            </button>
+            {(selectedLeague !== 'ALL' || searchTerm.trim().length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLeague('ALL');
+                  setStatusFilter('ALL');
+                  setSearchTerm('');
+                }}
+                className="rounded-lg border border-[#1E2F27] bg-[#08100D] px-3.5 py-2 text-xs font-semibold text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-white"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-4">

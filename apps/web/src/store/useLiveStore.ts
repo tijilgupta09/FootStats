@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   GOAL_EVENTS,
+  type CompetitionMatchGroup,
   type ConnectionInfo,
   type DashboardDelta,
   type FlashBannerEvent,
@@ -17,7 +18,8 @@ import {
   type MatchStatusType,
   type ProbabilityTick,
 } from '@footstats/shared-types';
-import { normalizeMatchEvent, type MomentumTick } from '@/lib/api';
+import { DEMO_MODE, normalizeMatchEvent, type MomentumTick } from '@/lib/api';
+import { isLiveMatchStatus } from '@/lib/utils';
 
 export type ConnectionStatus = 'connected' | 'connecting' | 'reconnecting' | 'offline';
 export type DataSourceMode = 'live' | 'simulation';
@@ -117,10 +119,42 @@ function getOverlay(
   );
 }
 
+/**
+ * Compute a single authoritative live match count from the shared `/api/v1/matches/live`
+ * query combined with real-time Socket.io `matchOverrides`.
+ */
+export function computeUnifiedLiveCount(
+  liveGroups: CompetitionMatchGroup[] | undefined,
+  matchOverrides: Record<string, LiveMatchOverlay>,
+): number {
+  const seen = new Set<string>();
+  let count = 0;
+
+  for (const group of liveGroups ?? []) {
+    for (const match of group.matches) {
+      if (seen.has(match.id)) continue;
+      seen.add(match.id);
+      const effectiveStatus = matchOverrides[match.id]?.status ?? match.status;
+      if (isLiveMatchStatus(effectiveStatus)) {
+        count += 1;
+      }
+    }
+  }
+
+  for (const [matchId, override] of Object.entries(matchOverrides)) {
+    if (seen.has(matchId)) continue;
+    if (override.status && isLiveMatchStatus(override.status)) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
 export const useLiveStore = create<LiveStoreState>((set, get) => ({
   connectionStatus: 'offline',
   liveMatchCount: 0,
-  dataSource: 'simulation',
+  dataSource: DEMO_MODE ? 'simulation' : 'live',
   matchOverrides: {},
   probabilityTicksByMatch: {},
   momentumTicksByMatch: {},
