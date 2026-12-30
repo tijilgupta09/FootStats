@@ -323,9 +323,9 @@ export default function MatchCenterPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 rounded-md border border-[#21262D] bg-[#161B22] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-[#30363D] hover:text-white"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E2F27] bg-[#0E1713] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-white"
         >
-          <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+          <ArrowLeft className="h-3.5 w-3.5 text-emerald-400" />
           Matches
         </Link>
 
@@ -333,17 +333,17 @@ export default function MatchCenterPage() {
           {match.competition && (
             <Link
               href={`/competition/${match.competitionId}`}
-              className="rounded border border-[#21262D] bg-[#161B22] px-2.5 py-1 text-slate-300 hover:border-[#30363D] hover:text-white"
+              className="rounded-lg border border-[#1E2F27] bg-[#0E1713] px-2.5 py-1 text-slate-300 hover:border-emerald-500/40 hover:text-white"
             >
               {match.competition.name}
             </Link>
           )}
           <span
             className={cn(
-              'inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-[10px] font-semibold',
+              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold',
               connectionStatus === 'connected'
-                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400'
-                : 'border-[#21262D] bg-[#161B22] text-slate-400',
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                : 'border-[#1E2F27] bg-[#0E1713] text-slate-400',
             )}
           >
             <span
@@ -357,10 +357,10 @@ export default function MatchCenterPage() {
         </div>
       </div>
 
-      {/* FotMob / Cricbuzz Crisp Scoreboard Header */}
-      <section className="overflow-hidden rounded-lg border border-[#21262D] bg-[#161B22]">
+      {/* Stadium Night Scoreboard Header */}
+      <section className="stadium-floodlight overflow-hidden rounded-xl border border-[#1E2F27] shadow-[0_12px_36px_rgba(0,0,0,0.35)]">
         {/* Metadata Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#21262D] bg-[#0D1117] px-4 py-2 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2F27] bg-[#08100D]/80 px-4 py-2 text-xs text-slate-400">
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/competition/${match.competitionId}`}
@@ -388,24 +388,24 @@ export default function MatchCenterPage() {
           </div>
         </div>
 
-        {/* Main Scoreline Row */}
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-5 sm:gap-6 sm:px-6">
+        {/* Main Scoreline Row: stacked crest-above-name on mobile (< sm), side-by-side on sm+ */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-5 sm:gap-6 sm:px-6">
           {/* Home Team */}
-          <div className="flex min-w-0 items-center justify-end gap-3 text-right sm:gap-4">
-            <div className="min-w-0">
+          <div className="flex min-w-0 flex-col-reverse items-center justify-center gap-2 text-center sm:flex-row sm:items-center sm:justify-end sm:gap-4 sm:text-right">
+            <div className="min-w-0 max-w-full">
               <Link
                 href={`/team/${match.homeTeamId}`}
-                className="block truncate text-base font-bold text-white transition-colors hover:text-emerald-400 sm:text-xl"
+                className="block break-words text-sm font-bold leading-tight text-white transition-colors hover:text-emerald-400 sm:truncate sm:text-xl"
               >
                 {homeName}
               </Link>
-              <p className="font-mono text-[11px] tabular-nums text-slate-400">
+              <p className="mt-0.5 font-mono text-[10px] tabular-nums text-slate-400 sm:text-[11px]">
                 {lineups?.home?.formation ?? '4-3-3'} • Elo {Math.round(homeElo)}
               </p>
             </div>
             <Link
               href={`/team/${match.homeTeamId}`}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-[#30363D] bg-[#0D1117] font-mono text-sm font-bold text-white sm:h-12 sm:w-12"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[#1E2F27] bg-gradient-to-b from-[#13221B] to-[#08100D] font-mono text-sm font-bold text-white shadow-inner sm:h-14 sm:w-14"
               style={{ borderTopColor: homeColor, borderTopWidth: '3px' }}
             >
               {homeCode}
@@ -413,11 +413,13 @@ export default function MatchCenterPage() {
           </div>
 
           {/* Center Score & Status */}
-          <div className="flex min-w-[100px] flex-col items-center justify-center rounded-md border border-[#21262D] bg-[#0D1117] px-4 py-2 sm:min-w-[132px]">
+          <div className="flex min-w-[84px] flex-col items-center justify-center rounded-xl border border-[#1E2F27] bg-[#08100D]/90 px-2.5 py-2 sm:min-w-[136px] sm:px-4">
             <span
               className={cn(
-                'mb-1 inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tabular-nums',
-                isLive ? 'text-emerald-400' : 'text-slate-400',
+                'mb-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase tabular-nums sm:text-[11px]',
+                isLive
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : 'bg-[#131F1A] text-slate-300',
               )}
             >
               {isLive && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
@@ -426,7 +428,7 @@ export default function MatchCenterPage() {
                 : formatKickoffTime(match.kickoffAt)}
             </span>
 
-            <div className="flex items-center gap-2 font-mono text-2xl font-bold tabular-nums text-white sm:text-3xl">
+            <div className="flex items-center gap-1.5 font-mono text-2xl font-bold tabular-nums text-white sm:gap-2 sm:text-3xl">
               <RollingNumber value={homeScore} highlightOnChange />
               <span className="text-slate-600">-</span>
               <RollingNumber value={awayScore} highlightOnChange />
@@ -447,22 +449,22 @@ export default function MatchCenterPage() {
           </div>
 
           {/* Away Team */}
-          <div className="flex min-w-0 items-center gap-3 text-left sm:gap-4">
+          <div className="flex min-w-0 flex-col items-center justify-center gap-2 text-center sm:flex-row sm:items-center sm:justify-start sm:gap-4 sm:text-left">
             <Link
               href={`/team/${match.awayTeamId}`}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-[#30363D] bg-[#0D1117] font-mono text-sm font-bold text-white sm:h-12 sm:w-12"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[#1E2F27] bg-gradient-to-b from-[#13221B] to-[#08100D] font-mono text-sm font-bold text-white shadow-inner sm:h-14 sm:w-14"
               style={{ borderTopColor: awayColor, borderTopWidth: '3px' }}
             >
               {awayCode}
             </Link>
-            <div className="min-w-0">
+            <div className="min-w-0 max-w-full">
               <Link
                 href={`/team/${match.awayTeamId}`}
-                className="block truncate text-base font-bold text-white transition-colors hover:text-sky-400 sm:text-xl"
+                className="block break-words text-sm font-bold leading-tight text-white transition-colors hover:text-sky-400 sm:truncate sm:text-xl"
               >
                 {awayName}
               </Link>
-              <p className="font-mono text-[11px] tabular-nums text-slate-400">
+              <p className="mt-0.5 font-mono text-[10px] tabular-nums text-slate-400 sm:text-[11px]">
                 {lineups?.away?.formation ?? '4-2-3-1'} • Elo {Math.round(awayElo)}
               </p>
             </div>
@@ -470,7 +472,7 @@ export default function MatchCenterPage() {
         </div>
 
         {/* Win-Probability Bar */}
-        <div className="border-t border-[#21262D] bg-[#0D1117] px-4 py-2.5 sm:px-6">
+        <div className="border-t border-[#1E2F27] bg-[#08100D]/80 px-4 py-2.5 sm:px-6">
           <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] tabular-nums">
             <span className="text-slate-300">
               {homeShort}{' '}
@@ -488,13 +490,13 @@ export default function MatchCenterPage() {
               </strong>
             </span>
           </div>
-          <div className="flex h-1.5 w-full overflow-hidden rounded-sm bg-[#21262D]">
+          <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[#13221B]">
             <div
               className="h-full transition-all duration-300"
               style={{ width: `${homeWinPct}%`, backgroundColor: homeColor }}
             />
             <div
-              className="h-full bg-[#484F58] transition-all duration-300"
+              className="h-full bg-[#2F4239] transition-all duration-300"
               style={{ width: `${drawPct}%` }}
             />
             <div
@@ -504,11 +506,11 @@ export default function MatchCenterPage() {
           </div>
         </div>
 
-        {/* FotMob / Cricbuzz Style Navigation Tabs */}
+        {/* Navigation Tabs */}
         <div
           role="tablist"
           aria-label="Match center sections"
-          className="flex items-center gap-1 overflow-x-auto border-t border-[#21262D] bg-[#161B22] px-3 sm:px-6"
+          className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-[#1E2F27] bg-[#0E1713] px-3 sm:px-6"
         >
           {MATCH_TABS.map((tab) => {
             const Icon = tab.icon;

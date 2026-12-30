@@ -37,8 +37,7 @@ jobs:
 
       - name: Typecheck all workspaces
         run: |
-          pnpm exec tsc --noEmit -p packages/shared-types/tsconfig.json
-          pnpm exec tsc --noEmit -p packages/db/tsconfig.json
+          pnpm exec tsc -b --force packages/shared-types/tsconfig.json packages/db/tsconfig.json
           pnpm exec tsc --noEmit -p apps/api-gateway/tsconfig.json
           pnpm --filter @footstats/web run typecheck
 

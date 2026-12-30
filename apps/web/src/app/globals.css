@@ -11,21 +11,47 @@
 @layer base {
   html,
   body {
-    background-color: #0d1117;
+    background-color: #08100d;
+    background-image:
+      radial-gradient(ellipse 80% 420px at 12% 0%, rgba(16, 185, 129, 0.08), transparent 65%),
+      radial-gradient(ellipse 70% 380px at 88% 0%, rgba(56, 189, 248, 0.05), transparent 65%);
+    background-attachment: fixed;
     color: #e6edf3;
     font-family: var(--font-sans);
     overflow-x: hidden;
   }
 
   * {
-    border-color: #21262d;
+    border-color: #1e2f27;
   }
 }
 
-/* Crisp FotMob / SofaScore / Cricbuzz elevated card surface */
+/* Stadium Floodlight Night Surfaces */
+.stadium-floodlight {
+  background:
+    radial-gradient(ellipse 90% 140% at 50% -20%, rgba(16, 185, 129, 0.14), transparent 65%),
+    linear-gradient(180deg, #0e1713 0%, #09120e 100%);
+}
+
+.stadium-surface {
+  background-color: #0e1713;
+  border: 1px solid #1e2f27;
+}
+
+/* Crisp elevated card surface */
 .telemetry-panel {
-  background-color: #161b22;
-  border: 1px solid #21262d;
+  background-color: #0e1713;
+  border: 1px solid #1e2f27;
+}
+
+/* Hide scrollbars on horizontal filter pill bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Animated Goal Flash border indicator */
@@ -58,26 +84,6 @@
   z-index: 0;
 }
 
-/* Smooth ticker marquee */
-@keyframes ticker-marquee-scroll {
-  0% {
-    transform: translateX(0%);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
-}
-
-.ticker-marquee {
-  display: flex;
-  width: max-content;
-  animation: ticker-marquee-scroll 38s linear infinite;
-}
-
-.ticker-marquee:hover {
-  animation-play-state: paused;
-}
-
 /* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
@@ -85,14 +91,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0d1117;
+  background: #08100d;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #30363d;
+  background: #1e2f27;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #484f58;
+  background: #2b4438;
 }

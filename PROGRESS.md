@@ -1,14 +1,14 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 27, 2026 (Phase 7 Complete — Multi-Stage Production Dockerfiles, `docker-compose.prod.yml`, GitHub Actions CI/CD, & k6 Load Test Script created)  
-> **Previous Update:** December 14, 2026 (Phase 6 Redesign Complete — FotMob/SofaScore/Cricbuzz Matchday Scoreboard, Collapsible Leagues, Authentic `#0D1117`/`#161B22` Broadcast Surfaces, & 5-Tab Match Center built & verified)  
-> **Repository Commit:** `fca32bd` (Backend completion & ML engine build)  
-> **Turborepo Build Status:** ✅ `api-gateway` (`tsc --noEmit -p apps/api-gateway/tsconfig.json`) and `apps/web` (`tsc --noEmit` & `next build`) compile cleanly with 0 TypeScript errors
+> **Last Updated:** December 30, 2026 (Phase 3 `GoalApiProvider` Added — opt-in adapter behind `provider.factory.ts` with env-var gating, retries/timeouts, and offline unit tests; 33/33 provider tests passing)  
+> **Previous Update:** December 30, 2026 (Phase 7 CI Fix Applied Locally — switched composite package check to `tsc -b --force` in `.github/workflows/ci.yml` to resolve TS6305 on `main`; reconciled Phase 1–7 status & file manifests)  
+> **Repository Commit:** `21fc661` (`Phase 7 Complete — Multi-Stage Production Dockerfiles, docker-compose.prod.yml, GitHub Actions CI/CD, & k6 Load Test Script created`; local Phase 6 Stadium Night & Mobile UI edits uncommitted)  
+> **Turborepo Build & CI Status:** ⚠️ `main` CI run `#51999802721` (job `160777102856`) failed in `Typecheck all workspaces` (TS6305: missing composite `packages/shared-types/dist/index.d.ts` & `packages/db/dist/index.d.ts` on clean checkout, cascading implicit-`any` errors in `apps/api-gateway/src/infra/socket.ts`; unit tests & build skipped). Fixed locally in `.github/workflows/ci.yml` with `tsc -b --force` — pending push to `main` for green GitHub Actions confirmation. Remaining runtime verifications: live API-Football key, Docker prod stack, and k6 load test execution.
 
 ---
 
 ## ⚠️ Needs Special Attention / Incomplete Queue
-- _None — all Phase 1–6 items resolved._
+- [ ] **[Phase 3 - `apps/api-gateway/src/ingestion/goal-api.provider.ts`]** Live Goal API credentials, base URL, and upstream response schema verification pending (adapter is gated behind `GOAL_API_ENABLED=true` and unit tested offline with mock `fetch`).
 
 ---
 
@@ -22,6 +22,7 @@
 ## Phase 1: Monorepo, Infrastructure & Shared Contracts
 - **Status:** Complete
 - **File Manifest (Load ONLY these files for Phase 1):**
+  - `.gitignore`
   - `docker-compose.yml`
   - `turbo.json`
   - `pnpm-workspace.yaml`
@@ -62,6 +63,7 @@
   - `packages/db/src/seed.ts`
   - `packages/db/migrations/001_foundation.sql`
   - `packages/db/migrations/002_ml_schema.sql`
+  - `packages/db/migrations/003_fotmob_features.sql`
 - **Checklist:**
   - [x] PostgreSQL 16 schema with TimescaleDB compatibility (`001_foundation.sql`): custom enums (`match_status`, `event_type`, `competition_tier`, `news_category`, `player_position`).
   - [x] Relational tables: `countries`, `competitions`, `seasons`, `venues`, `teams`, `players`, `matches`, `match_events`, `standings`, `news_articles`, `competition_teams`, `entity_aliases`.
@@ -81,6 +83,8 @@
   - `apps/api-gateway/src/ingestion/api-football.provider.test.ts`
   - `apps/api-gateway/src/ingestion/consumers.ts`
   - `apps/api-gateway/src/ingestion/fixture-sync.worker.ts`
+  - `apps/api-gateway/src/ingestion/goal-api.provider.ts`
+  - `apps/api-gateway/src/ingestion/goal-api.provider.test.ts`
   - `apps/api-gateway/src/ingestion/index.ts`
   - `apps/api-gateway/src/ingestion/live-poller.worker.ts`
   - `apps/api-gateway/src/ingestion/mock.provider.ts`
@@ -96,6 +100,7 @@
   - [x] BullMQ Periodic Workers: `live-poller.worker.ts` (5s), `fixture-sync.worker.ts` (5m), `standings-sync.worker.ts` (5m), `news-poll.worker.ts` (2m).
   - [x] Pipeline Orchestrator (`ingestion/index.ts`) wiring data providers, consumers, workers, and ML inference consumer on startup.
   - [x] External sports data API adapter (`api-football.provider.ts`, `provider.factory.ts`) implementing `DataProvider` with sliding-window + daily rate limiting, two-tier fresh/stale fallback caching, circuit-breaker `FallbackDataProvider`, and offline unit tests (`api-football.provider.test.ts` — 13/13 passing).
+  - [x] Opt-in secondary Goal API adapter (`goal-api.provider.ts`, `provider.factory.ts`, `ingestion/index.ts`) implementing `DataProvider` with `GOAL_API_ENABLED=true` + `GOAL_API_KEY` env-var gating (`DATA_PROVIDER=goal-api`), bounded exponential-backoff retries and `AbortController` timeouts, shared `SlidingWindowRateLimiter` & two-tier fresh/stale caching, preserved `api-football`/`mock` defaults, and offline unit tests (`goal-api.provider.test.ts` — 20/20 passing; combined provider suites 33/33 passing).
 
 ---
 
@@ -124,7 +129,9 @@
   - `apps/api-gateway/src/routes/competitions.ts`
   - `apps/api-gateway/src/routes/matches.ts`
   - `apps/api-gateway/src/routes/news.ts`
+  - `apps/api-gateway/src/routes/players.ts`
   - `apps/api-gateway/src/routes/predictions.ts`
+  - `apps/api-gateway/src/routes/search.ts`
   - `apps/api-gateway/src/routes/teams.ts`
   - `scripts/smoke-test.ts`
 - **Checklist:**
@@ -134,6 +141,7 @@
   - [x] Teams & Players endpoints (`/api/v1/teams/:id`, `/api/v1/players/:id`, squads and form).
   - [x] News & Search endpoints (`/api/v1/news` filtered by competition/team/category, `/api/v1/search` with similarity ranking).
   - [x] Prediction endpoints (`predictions.ts`): `GET /api/v1/predictions/pre-match/:id`, `GET /api/v1/predictions/live/:id`, `GET /api/v1/predictions/probability-ticks/:id`, `GET /api/v1/predictions/momentum/:id`.
+  - [x] FotMob-style player & search endpoints (`players.ts`, `search.ts`, `003_fotmob_features.sql`): `GET /api/players/:id`, `GET /api/players/:id/compare`, `GET /api/search` (wired in `server.ts`), plus `user_favorites`, `notification_subscriptions`, `broadcast_rights`, and `pg_trgm` indexes.
   - [x] Run end-to-end smoke test (`scripts/smoke-test.ts`) verifying REST endpoints and real-time WebSocket tick delivery.
 
 ---
@@ -142,6 +150,7 @@
 - **Status:** Complete
 - **File Manifest (Load ONLY these files for Phase 6):**
   - `apps/web/package.json`
+  - `apps/web/next-env.d.ts`
   - `apps/web/next.config.ts`
   - `apps/web/tsconfig.json`
   - `apps/web/postcss.config.mjs`
@@ -173,7 +182,8 @@
   - [x] Implement Socket.io client (`src/lib/socket.ts`) and `useSocket` hooks (`src/hooks/useSocket.ts`) subscribing to `room:dashboard`, `room:match:<id>`, and `room:competition:<id>`.
   - [x] Implement Zustand live store (`src/store/useLiveStore.ts`) for real-time score updates, Goal Flash border/banner triggers, null-safe event normalization, and probability/momentum ticks.
   - [x] Build crisp `#0D1117` / `#161B22` broadcast theme (`src/app/globals.css`), root layout (`src/app/layout.tsx`), `BroadcastHeader` + live score strip, `RollingNumber`, and `SpotlightMatchCard` with real live xG, minute badge, latest event snippet, club accent crests, and win-probability split bar (removed AI hero/KPI filler and glow effects).
-  - [x] Build Matchday Scoreboard (`src/app/page.tsx`) with horizontal `Yesterday | Today | Tomorrow` date selector, `International` league filter pill (matching `WC`, `UNL`, `INT`, `INTL`, `FWC`, `NL`, `Friendlies`), and collapsible competition headers.
+  - [x] Build Matchday Scoreboard (`src/app/page.tsx`) with horizontal `Yesterday | Today | Tomorrow` date selector synced to `All | Live | Finished | Upcoming`, `International` league filter pill (matching `WC`, `UNL`, `INT`, `INTL`, `FWC`, `NL`, `Friendlies`), and collapsible competition headers.
+  - [x] Stadium Night & Mobile UI Review Fixes (`globals.css`, `BroadcastHeader.tsx`, `SpotlightMatchCard.tsx`, `match/[id]/page.tsx`): removed redundant `LIVE WS` pill (keeping single `• N Live` badge), replaced stock-ticker `SCORES` marquee with sleek matchday quick-nav + floodlight hairline, added `#08100D`/`#0E1713`/`#1E2F27` stadium floodlight surfaces (`stadium-floodlight`, `stadium-surface`, `no-scrollbar`), enlarged team crests (`h-9 w-9`) and added `LIVE 68'`/`HT`/`FT`/kickoff status ribbons, replaced scrolling mobile nav with non-clipping 5-column mobile nav grid for `393px` viewports, and stacked Match Center club crests above full team names on `< sm` viewports.
   - [x] Build 5-tab Match Center (`src/app/match/[id]/page.tsx`): **Summary & Timeline**, **Lineups & Pitch** (clickable players opening `/player/[id]`), **Stats & xG** (side-by-side comparison bars), **ML Odds & Momentum** (Recharts curves), and **Table** (live competition standings).
   - [x] Build Competition Hub & interactive standings (`src/app/competition/[id]/page.tsx`) with clickable club links, `W D L W W` form badges, and league fixtures.
   - [x] Build Team Hub (`src/app/team/[id]/page.tsx`) with `GK`/`DEF`/`MID`/`FWD` grouped squad roster, recent form, and ELO trend chart.
@@ -183,7 +193,7 @@
 ---
 
 ## Phase 7: Production Hardening, CI/CD & Load Testing
-- **Status:** Complete
+- **Status:** In Progress (CI Fix Applied Locally — Pending Push/Green Run on `main`; Docker Prod & k6 Runtime Verification Pending)
 - **File Manifest (Load ONLY these files for Phase 7):**
   - `.dockerignore`
   - `apps/api-gateway/Dockerfile`

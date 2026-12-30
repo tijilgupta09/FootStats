@@ -120,5 +120,6 @@ export async function startIngestionPipeline(
  */
 export { MockDataProvider } from './mock.provider';
 export { ApiFootballProvider, SlidingWindowRateLimiter } from './api-football.provider';
+export { GoalApiProvider } from './goal-api.provider';
 export { FallbackDataProvider, createDataProvider } from './provider.factory';
 export type { DataProvider } from './provider.interface';

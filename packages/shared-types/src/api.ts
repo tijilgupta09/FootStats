@@ -138,6 +138,52 @@ export interface SearchResponse {
   processingTimeMs: number;
 }
 
+export interface GroupedSearchResponse extends SearchResponse {
+  grouped: {
+    competitions: SearchResult[];
+    teams: SearchResult[];
+    players: SearchResult[];
+  };
+}
+
+// ─── Player Profile & Compare API ────────────────────────────
+
+export interface PlayerStatSummary {
+  appearances: number;
+  goals: number;
+  penaltyGoals: number;
+  ownGoals: number;
+  assists: number;
+  yellowCards: number;
+  redCards: number;
+}
+
+export interface PlayerProfileResponse {
+  player: Record<string, unknown>;
+  stats: PlayerStatSummary;
+  recentEvents: Record<string, unknown>[];
+}
+
+export interface PlayerCompareResponse {
+  playerA: {
+    profile: Record<string, unknown>;
+    stats: PlayerStatSummary;
+  };
+  playerB: {
+    profile: Record<string, unknown>;
+    stats: PlayerStatSummary;
+  };
+  delta: {
+    appearances: number;
+    goals: number;
+    assists: number;
+    yellowCards: number;
+    redCards: number;
+    heightCm: number | null;
+    marketValueEur: number | null;
+  };
+}
+
 // ─── News API ────────────────────────────────────────────────
 
 export type NewsListResponse = PaginatedResponse<NewsArticle>;

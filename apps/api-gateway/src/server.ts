@@ -11,7 +11,9 @@ import { initSocketGateway } from './infra/socket';
 import { matchRoutes } from './routes/matches';
 import { competitionRoutes } from './routes/competitions';
 import { teamRoutes, playerRoutes } from './routes/teams';
+import { playersRoutes } from './routes/players';
 import { newsRoutes, searchRoutes } from './routes/news';
+import { globalSearchRoutes } from './routes/search';
 import { predictionRoutes } from './routes/predictions';
 import { startIngestionPipeline } from './ingestion';
 
@@ -49,8 +51,10 @@ async function main(): Promise<void> {
   await app.register(competitionRoutes);
   await app.register(teamRoutes);
   await app.register(playerRoutes);
+  await app.register(playersRoutes);
   await app.register(newsRoutes);
   await app.register(searchRoutes);
+  await app.register(globalSearchRoutes);
   await app.register(predictionRoutes);
 
   // ─── HTTP Server + Socket.io ──────────────────────────────

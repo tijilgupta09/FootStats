@@ -46,7 +46,7 @@ function TeamCrest({
 }) {
   if (logoUrl) {
     return (
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[#30363D] bg-[#0D1117] p-1">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E2F27] bg-[#08100D] p-1.5 shadow-inner">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={logoUrl} alt={name} className="h-full w-full object-contain" />
       </div>
@@ -55,8 +55,8 @@ function TeamCrest({
 
   return (
     <div
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[#30363D] bg-[#0D1117] font-mono text-[10px] font-bold tracking-tight text-white"
-      style={{ borderLeftColor: accentColor, borderLeftWidth: '3px' }}
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1E2F27] bg-gradient-to-b from-[#13221B] to-[#08100D] font-mono text-[11px] font-bold tracking-tight text-white shadow-inner"
+      style={{ borderTopColor: accentColor, borderTopWidth: '3px' }}
     >
       {getTeamInitials(name, shortName)}
     </div>
@@ -147,31 +147,40 @@ export function SpotlightMatchCard({
     <Link
       href={`/match/${match.id}`}
       className={cn(
-        'group relative flex flex-col justify-between rounded-lg border bg-[#161B22] p-3.5 transition-colors',
+        'group relative flex flex-col justify-between overflow-hidden rounded-xl border p-4 transition-all',
         isGoalFlash
-          ? 'border-emerald-400 bg-[#15221C]'
-          : 'border-[#21262D] hover:border-[#30363D] hover:bg-[#191F27]',
+          ? 'border-emerald-400 bg-gradient-to-b from-[#132A1F] to-[#0B1712] shadow-[0_0_24px_rgba(16,185,129,0.18)]'
+          : 'border-[#1E2F27] bg-gradient-to-b from-[#0E1713] to-[#0A120E] hover:border-emerald-500/40 hover:from-[#121E18]',
       )}
     >
-      {/* Top Row: Match Clock / Status + Live xG Readout */}
-      <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#21262D] pb-2">
+      {/* Top Row: Match Status Ribbon + Live xG Readout */}
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#1E2F27] pb-2.5">
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              'inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums',
+              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider tabular-nums',
               isLive
-                ? 'bg-emerald-500/15 text-emerald-400'
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                 : isFinished
-                  ? 'bg-[#21262D] text-slate-300'
-                  : 'bg-[#0D1117] text-slate-300 border border-[#21262D]',
+                  ? 'border-[#25382F] bg-[#131F1A] text-slate-300'
+                  : 'border-[#1E2F27] bg-[#08100D] text-slate-200',
             )}
           >
             {isLive && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
-            {isLive && minute != null ? (
-              <span>
-                <RollingNumber value={minute} />
-                {addedTime > 0 ? `+${addedTime}'` : "'"}
-              </span>
+            {isLive ? (
+              status === 'HT' ? (
+                'HT'
+              ) : minute != null ? (
+                <span className="inline-flex items-center gap-1">
+                  <span>LIVE</span>
+                  <span>
+                    <RollingNumber value={minute} />
+                    {addedTime > 0 ? `+${addedTime}'` : "'"}
+                  </span>
+                </span>
+              ) : (
+                `LIVE ${formatMinute(minute, addedTime, status)}`
+              )
             ) : hasStarted ? (
               formatMinute(minute, addedTime, status)
             ) : (
@@ -180,7 +189,7 @@ export function SpotlightMatchCard({
           </span>
 
           {isGoalFlash && (
-            <span className="inline-flex items-center gap-1 rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-black">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-black">
               <Flame className="h-3 w-3" />
               GOAL
             </span>
@@ -190,7 +199,7 @@ export function SpotlightMatchCard({
         {resolvedHomeXg != null && resolvedAwayXg != null ? (
           <span className="font-mono text-[11px] tabular-nums text-slate-400">
             xG{' '}
-            <span className="font-semibold text-slate-200">
+            <span className="font-semibold text-emerald-200/90">
               {resolvedHomeXg.toFixed(2)} - {resolvedAwayXg.toFixed(2)}
             </span>
           </span>
@@ -201,10 +210,10 @@ export function SpotlightMatchCard({
         )}
       </div>
 
-      {/* FotMob / SofaScore Stacked Team & Score Rows */}
-      <div className="space-y-2">
+      {/* Stacked Team & Score Rows */}
+      <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             <TeamCrest
               name={match.homeTeam.name}
               shortName={match.homeTeam.shortName}
@@ -229,7 +238,7 @@ export function SpotlightMatchCard({
                 value={homeScore}
                 highlightOnChange
                 className={cn(
-                  'min-w-[1.25rem] text-right font-mono text-base font-bold tabular-nums',
+                  'min-w-[1.5rem] text-right font-mono text-lg font-bold tabular-nums',
                   homeScore > awayScore ? 'text-white' : 'text-slate-300',
                 )}
               />
@@ -240,7 +249,7 @@ export function SpotlightMatchCard({
         </div>
 
         <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             <TeamCrest
               name={match.awayTeam.name}
               shortName={match.awayTeam.shortName}
@@ -265,7 +274,7 @@ export function SpotlightMatchCard({
                 value={awayScore}
                 highlightOnChange
                 className={cn(
-                  'min-w-[1.25rem] text-right font-mono text-base font-bold tabular-nums',
+                  'min-w-[1.5rem] text-right font-mono text-lg font-bold tabular-nums',
                   awayScore > homeScore ? 'text-white' : 'text-slate-300',
                 )}
               />
@@ -277,7 +286,7 @@ export function SpotlightMatchCard({
       </div>
 
       {/* Win-Probability Split Bar */}
-      <div className="mt-3 space-y-1">
+      <div className="mt-3.5 space-y-1.5">
         <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-slate-400">
           <span>
             1 <strong className="text-slate-200">{Math.round(homeProb)}%</strong>
@@ -289,13 +298,13 @@ export function SpotlightMatchCard({
             2 <strong className="text-slate-200">{Math.round(awayProb)}%</strong>
           </span>
         </div>
-        <div className="flex h-1 w-full overflow-hidden rounded-sm bg-[#0D1117]">
+        <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[#08100D]">
           <div
             className="h-full transition-all duration-300"
             style={{ width: `${homeWidth}%`, backgroundColor: homeColor }}
           />
           <div
-            className="h-full bg-[#484F58] transition-all duration-300"
+            className="h-full bg-[#2F4239] transition-all duration-300"
             style={{ width: `${drawWidth}%` }}
           />
           <div
@@ -306,7 +315,7 @@ export function SpotlightMatchCard({
       </div>
 
       {/* Footer: Latest Event Snippet / Pre-match Note + Match Arrow */}
-      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#21262D] pt-2">
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#1E2F27] pt-2.5">
         <div className="min-w-0 flex-1 truncate text-[11px]">
           {latestEvent ? (
             <span className="inline-flex max-w-full items-center gap-1.5 truncate">
@@ -361,7 +370,7 @@ export function SpotlightMatchCard({
           )}
         </div>
 
-        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:text-white" />
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-300" />
       </div>
     </Link>
   );

@@ -18,12 +18,10 @@ import { api } from '@/lib/api';
 import { DEMO_COMPETITION_GROUPS } from '@/lib/demo-telemetry';
 import { useLiveStore } from '@/store/useLiveStore';
 import { RollingNumber } from '@/components/ui/RollingNumber';
-import { cn, formatMinute, getTeamInitials, isLiveMatchStatus } from '@/lib/utils';
+import { cn, isLiveMatchStatus } from '@/lib/utils';
 
 export function BroadcastHeader() {
   const pathname = usePathname();
-  const connectionStatus = useLiveStore((s) => s.connectionStatus);
-  const dataSource = useLiveStore((s) => s.dataSource);
   const storeLiveCount = useLiveStore((s) => s.liveMatchCount);
   const matchOverrides = useLiveStore((s) => s.matchOverrides);
   const activeFlashes = useLiveStore((s) => s.activeFlashes);
@@ -41,19 +39,14 @@ export function BroadcastHeader() {
     staleTime: 15_000,
   });
 
-  const tickerMatches = useMemo(() => {
+  const liveMatches = useMemo(() => {
     const groups = liveGroups && liveGroups.length > 0 ? liveGroups : DEMO_COMPETITION_GROUPS;
     return groups.flatMap((group) =>
       group.matches.map((m) => {
         const overlay = matchOverrides[m.id];
         return {
           ...m,
-          competitionCode: group.competition.code || group.competition.shortName || 'LIVE',
-          homeScore: overlay?.homeScore ?? m.homeScore,
-          awayScore: overlay?.awayScore ?? m.awayScore,
           status: overlay?.status ?? m.status,
-          minute: overlay?.minute ?? m.minute,
-          addedTime: overlay?.addedTime ?? m.addedTime,
         };
       }),
     );
@@ -61,51 +54,49 @@ export function BroadcastHeader() {
 
   const activeLiveCount = useMemo(() => {
     if (storeLiveCount > 0) return storeLiveCount;
-    return tickerMatches.filter((m) => isLiveMatchStatus(m.status)).length;
-  }, [storeLiveCount, tickerMatches]);
-
-  const statusPill =
-    connectionStatus === 'connected'
-      ? {
-          label: 'LIVE WS',
-          dot: 'bg-emerald-400',
-          border: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
-        }
-      : connectionStatus === 'reconnecting' || connectionStatus === 'connecting'
-        ? {
-            label: 'SYNCING',
-            dot: 'bg-amber-400',
-            border: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
-          }
-        : {
-            label: dataSource === 'live' ? 'REST' : 'DEMO',
-            dot: 'bg-slate-400',
-            border: 'border-[#30363D] bg-[#161B22] text-slate-300',
-          };
+    return liveMatches.filter((m) => isLiveMatchStatus(m.status)).length;
+  }, [storeLiveCount, liveMatches]);
 
   const firstCompId = liveGroups?.[0]?.competition?.id || 'comp-epl';
+  const featuredMatchId = liveMatches[0]?.id || 'demo-ucl-ars-rma';
 
   const navItems = [
-    { href: '/', label: 'Matches', icon: Trophy },
-    { href: `/match/${tickerMatches[0]?.id || 'demo-ucl-ars-rma'}`, label: 'Match Center', icon: Activity },
-    { href: `/competition/${firstCompId}`, label: 'Tables', icon: Trophy },
-    { href: '/news', label: 'News', icon: Newspaper },
-    { href: '/search', label: 'Search', icon: Search },
+    { href: '/', label: 'Matches', shortLabel: 'Matches', icon: Trophy },
+    { href: `/match/${featuredMatchId}`, label: 'Match Center', shortLabel: 'Center', icon: Activity },
+    { href: `/competition/${firstCompId}`, label: 'Tables', shortLabel: 'Tables', icon: Trophy },
+    { href: '/news', label: 'News', shortLabel: 'News', icon: Newspaper },
+    { href: '/search', label: 'Search', shortLabel: 'Search', icon: Search },
+  ];
+
+  const competitionQuickLinks = [
+    { href: `/competition/${firstCompId}`, label: 'Premier League' },
+    { href: '/competition/comp-ucl', label: 'Champions League' },
+    { href: '/competition/comp-laliga', label: 'La Liga' },
+    { href: '/competition/comp-seriea', label: 'Serie A' },
+    { href: '/competition/comp-bundesliga', label: 'Bundesliga' },
   ];
 
   return (
-    <header className="sticky top-0 z-50 border-b border-[#21262D] bg-[#0D1117]">
+    <header className="sticky top-0 z-50 border-b border-[#1E2F27] bg-[#08100D]/95 backdrop-blur-md">
+      {/* Subtle Stadium Floodlight Top Hairline */}
+      <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-emerald-500/70 to-transparent" />
+
       {/* Primary Top Navigation */}
-      <div className="mx-auto flex h-13 max-w-[1360px] items-center justify-between gap-4 px-4 py-2 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-6">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-emerald-500/40 bg-emerald-500/15 font-mono text-xs font-bold text-emerald-400">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/45 bg-emerald-500/15 font-mono text-xs font-bold text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.2)]">
               FS
             </div>
-            <span className="text-base font-bold tracking-tight text-white">FootStats</span>
+            <div className="flex flex-col leading-none">
+              <span className="text-base font-bold tracking-tight text-white">FootStats</span>
+              <span className="hidden font-mono text-[9px] uppercase tracking-[0.18em] text-emerald-400/75 sm:inline">
+                Matchday Live
+              </span>
+            </div>
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -117,10 +108,10 @@ export function BroadcastHeader() {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                    'flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
                     isActive
-                      ? 'bg-[#161B22] text-white border border-[#30363D]'
-                      : 'text-slate-400 hover:bg-[#161B22] hover:text-slate-200 border border-transparent',
+                      ? 'border-emerald-500/35 bg-[#0E1713] text-white'
+                      : 'border-transparent text-slate-400 hover:bg-[#0E1713] hover:text-slate-100',
                   )}
                 >
                   <Icon className={cn('h-3.5 w-3.5', isActive ? 'text-emerald-400' : 'text-slate-500')} />
@@ -131,32 +122,28 @@ export function BroadcastHeader() {
           </nav>
         </div>
 
-        {/* Right Status Indicators */}
-        <div className="flex items-center gap-2">
-          <div className="hidden items-center gap-1.5 rounded-md border border-[#21262D] bg-[#161B22] px-2.5 py-1 text-xs sm:flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+        {/* Single Clean Live Status Indicator */}
+        <div className="flex items-center">
+          <div className="flex items-center gap-2 rounded-full border border-emerald-500/30 bg-[#0E1713] px-3 py-1.5 text-xs shadow-[0_0_12px_rgba(16,185,129,0.12)]">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+            </span>
             <RollingNumber
               value={activeLiveCount}
               className="font-mono text-xs font-bold tabular-nums text-white"
               highlightOnChange
             />
-            <span className="text-[11px] font-medium text-slate-400">Live</span>
-          </div>
-
-          <div
-            className={cn(
-              'flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[10px] font-semibold tracking-wider',
-              statusPill.border,
-            )}
-          >
-            <span className={cn('h-1.5 w-1.5 rounded-full', statusPill.dot)} />
-            {statusPill.label}
+            <span className="text-[11px] font-semibold text-emerald-300">Live</span>
           </div>
         </div>
       </div>
 
-      {/* Mobile Navigation Bar */}
-      <div className="flex items-center gap-1 overflow-x-auto border-t border-[#21262D] bg-[#0D1117] px-4 py-1.5 md:hidden">
+      {/* Responsive Mobile Navigation Bar (fits cleanly inside 393px with zero clipping) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="grid grid-cols-5 border-t border-[#1E2F27] bg-[#0A130F] px-1 py-1 md:hidden"
+      >
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive =
@@ -168,64 +155,45 @@ export function BroadcastHeader() {
               key={`mob-${item.href}`}
               href={item.href}
               className={cn(
-                'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors',
+                'flex flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1.5 text-[10px] font-semibold transition-colors',
                 isActive
-                  ? 'bg-[#161B22] text-white border border-[#30363D]'
-                  : 'text-slate-400 hover:bg-[#161B22] hover:text-white',
+                  ? 'bg-[#13221B] text-emerald-300'
+                  : 'text-slate-400 hover:bg-[#0E1713] hover:text-white',
               )}
             >
-              <Icon className="h-3 w-3" />
-              {item.label}
+              <Icon className={cn('h-3.5 w-3.5', isActive ? 'text-emerald-400' : 'text-slate-400')} />
+              <span className="leading-none">{item.shortLabel}</span>
             </Link>
           );
         })}
-      </div>
+      </nav>
 
-      {/* Compact Live Score Strip (Cricbuzz / FotMob Ticker) */}
-      <div className="border-t border-[#21262D] bg-[#161B22]">
-        <div className="mx-auto flex h-8 max-w-[1360px] items-center overflow-hidden px-4 sm:px-6">
-          <div className="mr-3 flex shrink-0 items-center gap-1.5 border-r border-[#30363D] pr-3">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-300">
-              SCORES
+      {/* Matchday Quick-Nav Bar (Desktop/Tablet) */}
+      <div className="hidden border-t border-[#1E2F27] bg-[#0E1713]/90 sm:block">
+        <div className="mx-auto flex h-9 max-w-[1360px] items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 overflow-x-auto no-scrollbar">
+            <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400/80">
+              Matchday
             </span>
+            <span className="h-3 w-px shrink-0 bg-[#1E2F27]" />
+            {competitionQuickLinks.map((comp) => (
+              <Link
+                key={comp.href}
+                href={comp.href}
+                className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-[#13221B] hover:text-white"
+              >
+                {comp.label}
+              </Link>
+            ))}
           </div>
 
-          <div className="relative flex-1 overflow-hidden">
-            <div className="ticker-marquee flex items-center gap-2">
-              {[...tickerMatches, ...tickerMatches].map((m, idx) => {
-                const live = isLiveMatchStatus(m.status);
-                return (
-                  <Link
-                    key={`${m.id}-${idx}`}
-                    href={`/match/${m.id}`}
-                    className="group flex shrink-0 items-center gap-1.5 rounded border border-[#21262D] bg-[#0D1117] px-2 py-0.5 text-[11px] transition-colors hover:border-[#30363D]"
-                  >
-                    <span className="font-mono text-[10px] text-slate-500">
-                      {m.competitionCode}
-                    </span>
-                    <span className="font-semibold text-slate-200 group-hover:text-white">
-                      {getTeamInitials(m.homeTeam.name, m.homeTeam.shortName)}
-                    </span>
-                    <span className="font-mono text-[11px] font-bold tabular-nums text-white">
-                      {m.homeScore}-{m.awayScore}
-                    </span>
-                    <span className="font-semibold text-slate-200 group-hover:text-white">
-                      {getTeamInitials(m.awayTeam.name, m.awayTeam.shortName)}
-                    </span>
-                    <span
-                      className={cn(
-                        'font-mono text-[10px] font-semibold tabular-nums',
-                        live ? 'text-emerald-400' : 'text-slate-400',
-                      )}
-                    >
-                      {formatMinute(m.minute, m.addedTime, m.status)}
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
+          <Link
+            href={`/match/${featuredMatchId}`}
+            className="hidden shrink-0 items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300 transition-colors hover:text-emerald-200 lg:inline-flex"
+          >
+            <Activity className="h-3 w-3" />
+            Featured Match Center →
+          </Link>
         </div>
       </div>
 
@@ -237,7 +205,7 @@ export function BroadcastHeader() {
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="overflow-hidden border-t border-emerald-500/30 bg-[#121D17]"
+            className="overflow-hidden border-t border-emerald-500/35 bg-[#0E1E16]"
           >
             <div className="mx-auto flex max-w-[1360px] flex-col gap-1.5 px-4 py-1.5 sm:px-6">
               {activeFlashes.slice(0, 2).map((flash) => {
@@ -245,7 +213,7 @@ export function BroadcastHeader() {
                 return (
                   <div
                     key={flash.id}
-                    className="flex items-center justify-between gap-3 rounded border border-[#21262D] bg-[#0D1117] px-3 py-1"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-[#1E2F27] bg-[#08100D] px-3 py-1.5"
                   >
                     <Link
                       href={`/match/${flash.matchId}`}
@@ -274,7 +242,7 @@ export function BroadcastHeader() {
                       type="button"
                       onClick={() => dismissFlash(flash.id)}
                       aria-label="Dismiss alert"
-                      className="rounded p-1 text-slate-400 transition-colors hover:bg-[#161B22] hover:text-white"
+                      className="rounded p-1 text-slate-400 transition-colors hover:bg-[#0E1713] hover:text-white"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
