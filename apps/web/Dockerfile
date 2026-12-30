@@ -32,7 +32,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY --from=pruner /app/out/full/ .
 COPY tsconfig.base.json ./tsconfig.base.json
-RUN pnpm exec turbo run build --filter=@footstats/web...
+RUN pnpm exec tsc -b packages/shared-types --force && pnpm --filter @footstats/web build
 RUN mkdir -p /app/apps/web/public
 RUN pnpm prune --prod --ignore-scripts
 

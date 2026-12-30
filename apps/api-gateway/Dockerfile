@@ -25,7 +25,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY --from=pruner /app/out/full/ .
 COPY tsconfig.base.json ./tsconfig.base.json
-RUN pnpm exec turbo run build --filter=@footstats/api-gateway...
+RUN pnpm exec tsc -b packages/shared-types packages/db --force && pnpm --filter @footstats/api-gateway build
 RUN pnpm prune --prod --ignore-scripts
 
 # ─── Stage 3: Minimal production runtime ──────────────────────
@@ -47,6 +47,44 @@ COPY --from=builder --chown=footstats:nodejs /app/apps/api-gateway/package.json 
 COPY --from=builder --chown=footstats:nodejs /app/apps/api-gateway/dist ./apps/api-gateway/dist
 COPY --from=builder --chown=footstats:nodejs /app/apps/api-gateway/node_modules ./apps/api-gateway/node_modules
 
+RUN cat <<'EOF' > /app/esm-loader.mjs
+import { existsSync, statSync } from 'node:fs';
+import { dirname, resolve as pathResolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const WORKSPACE_DIST = {
+  '@footstats/shared-types': '/app/packages/shared-types/dist/index.js',
+  '@footstats/db': '/app/packages/db/dist/index.js',
+};
+
+export async function resolve(specifier, context, nextResolve) {
+  if (WORKSPACE_DIST[specifier] && existsSync(WORKSPACE_DIST[specifier])) {
+    return nextResolve(pathToFileURL(WORKSPACE_DIST[specifier]).href, context);
+  }
+  try {
+    return await nextResolve(specifier, context);
+  } catch (err) {
+    if (
+      (specifier.startsWith('./') || specifier.startsWith('../')) &&
+      context.parentURL &&
+      context.parentURL.startsWith('file://')
+    ) {
+      const baseDir = dirname(fileURLToPath(context.parentURL));
+      const target = pathResolve(baseDir, specifier);
+      if (existsSync(target + '.js')) {
+        return nextResolve(pathToFileURL(target + '.js').href, context);
+      }
+      if (existsSync(target) && statSync(target).isDirectory() && existsSync(pathResolve(target, 'index.js'))) {
+        return nextResolve(pathToFileURL(pathResolve(target, 'index.js')).href, context);
+      }
+    }
+    throw err;
+  }
+}
+EOF
+RUN printf "import { register } from 'node:module';\nregister('/app/esm-loader.mjs', import.meta.url);\n" > /app/esm-register.mjs \
+  && chown footstats:nodejs /app/esm-loader.mjs /app/esm-register.mjs
+
 USER footstats
 WORKDIR /app/apps/api-gateway
 
@@ -55,4 +93,4 @@ EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
   CMD node -e "const p=process.env.PORT||4000;fetch('http://127.0.0.1:'+p+'/health').then(r=>r.ok?process.exit(0):fetch('http://127.0.0.1:'+p+'/api/v1/competitions').then(r2=>process.exit(r2.ok?0:1))).catch(()=>process.exit(1))"
 
-CMD ["node", "dist/server.js"]
+CMD ["node", "--import", "/app/esm-register.mjs", "dist/server.js"]

@@ -16,6 +16,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-footstats_prod}
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
+      - ./packages/db/migrations:/docker-entrypoint-initdb.d:ro
     networks:
       - footstats-net
     healthcheck:
@@ -106,7 +107,14 @@ services:
       PORT: 4000
       HOST: 0.0.0.0
       DATABASE_URL: postgresql://${POSTGRES_USER:-footstats}:${POSTGRES_PASSWORD:-footstats_prod}@postgres:5432/${POSTGRES_DB:-footstats}
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ${POSTGRES_DB:-footstats}
+      DATABASE_USER: ${POSTGRES_USER:-footstats}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-footstats_prod}
       REDIS_URL: redis://redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       KAFKA_BROKERS: redpanda:29092
       MEILISEARCH_HOST: http://meilisearch:7700
       MEILISEARCH_API_KEY: ${MEILI_MASTER_KEY:-footstats_prod_master_key}

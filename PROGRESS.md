@@ -1,9 +1,9 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 30, 2026 (Phase 3 Live Provider Readiness & Guardrail Validation — hardened `api-football.provider.ts`, `goal-api.provider.ts`, and `provider.factory.ts` without altering default `mock` / `api-football` behavior; verified `38/38` provider tests passing, `api-gateway` `tsc --noEmit` exit `0`, and inline guardrail contract check `GUARDRAILS_OK`; live API credentials remain unset in env)  
-> **Previous Update:** December 30, 2026 (Phase 7 CI/CD Clean-Checkout Fix — verified `tsc -b --force` resolves TS6305 locally with `dist/`/`tsbuildinfo` cleared, updated `.github/workflows/ci.yml` to run both provider test suites `38/38` passing, and confirmed green GitHub Actions run `#52732755083` on `main` resolving `#51999802721`)
+> **Last Updated:** December 30, 2026 (Phase 7 Production Compose & k6 Load Test Verification — fixed `TS6305` clean-checkout builds in both Dockerfiles, added Node 22 ESM resolver hook in `apps/api-gateway/Dockerfile`, added Postgres initdb migrations mount + `DATABASE_*`/`REDIS_*` host env vars in `docker-compose.prod.yml`, verified `6/6` services `healthy`, seeded prod DB, and passed `scripts/load-test.js` via `grafana/k6:latest` with `100.00%` checks, `0.00%` errors, `http_req_duration p(95)=4.09ms`, `ws_connect_duration p(95)=13ms`)  
+> **Previous Update:** December 30, 2026 (Phase 3 Live Provider Readiness & Guardrail Validation — hardened `api-football.provider.ts`, `goal-api.provider.ts`, and `provider.factory.ts` without altering default `mock` / `api-football` behavior; verified `38/38` provider tests passing, `api-gateway` `tsc --noEmit` exit `0`, and inline guardrail contract check `GUARDRAILS_OK`; live API credentials remain unset in env)  
 > **Repository Commit:** `65853de` (`Phase 7 CI/CD Clean-Checkout Fix`)  
-> **Turborepo Build & CI Status:** ✅ Green on `main` — GitHub Actions run [`#52732755083`](https://github.com/tijilgupta09/FootStats/actions/runs/52732755083) (run #5, `65853de`, `2026-12-30T10:39:47Z`) completed with `success` across **Install dependencies**, **Typecheck all workspaces** (`tsc -b --force` + `api-gateway` + `@footstats/web` — zero `TS6305`), **Run provider unit tests** (both suites, `38/38` passing locally), and **Build api-gateway and web** — confirming `#51999802721` / `TS6305` is resolved. Remaining runtime verifications: live API-Football key, Docker prod stack, and k6 load test execution.
+> **Turborepo Build & CI Status:** ✅ Green on `main` — GitHub Actions run [`#52732755083`](https://github.com/tijilgupta09/FootStats/actions/runs/52732755083) (run #5, `65853de`, `2026-12-30T10:39:47Z`) completed with `success` across **Install dependencies**, **Typecheck all workspaces** (`tsc -b --force` + `api-gateway` + `@footstats/web` — zero `TS6305`), **Run provider unit tests** (both suites, `38/38` passing locally), and **Build api-gateway and web** — confirming `#51999802721` / `TS6305` is resolved. Docker prod stack (`6/6` healthy) and k6 load test (`18858/18858` checks, `p(95)=4.09ms`) verified locally. Remaining runtime verification: live `API_FOOTBALL_KEY` (and optional `GOAL_API_KEY`).
 
 ---
 
@@ -198,7 +198,7 @@
 ---
 
 ## Phase 7: Production Hardening, CI/CD & Load Testing
-- **Status:** In Progress (CI Green on `main`; Docker Prod & k6 Runtime Verification Pending)
+- **Status:** Complete
 - **File Manifest (Load ONLY these files for Phase 7):**
   - `.dockerignore`
   - `apps/api-gateway/Dockerfile`
@@ -211,6 +211,17 @@
   - [x] Production Compose stack (`docker-compose.prod.yml`) wiring `api-gateway`, `web`, PostgreSQL 16, Redis 7, Redpanda, and Meilisearch on `footstats-net` with healthchecks, `service_healthy` dependencies, and persistent named volumes.
   - [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) on push/PR to `main`: ✅ green run [`#52732755083`](https://github.com/tijilgupta09/FootStats/actions/runs/52732755083) on `65853de` (`2026-12-30T10:39:47Z`, resolving `#51999802721` / `TS6305`) — pnpm cache, frozen install, clean-checkout composite `tsc -b --force` + `api-gateway` & `web` typechecks (zero `TS6305`), both provider unit test suites (`api-football.provider.test.ts` + `goal-api.provider.test.ts`, 38/38 passing), and Turborepo builds for `api-gateway` and `web`.
   - [x] k6 load test script (`scripts/load-test.js`) ramping VUs against `GET /api/v1/matches/live`, `GET /api/v1/competitions`, and Socket.io v4/WebSocket (`room:dashboard`) with `p(95) < 250ms` latency thresholds.
+  - [x] Production Compose runtime health verification (`docker compose -f docker-compose.prod.yml up -d --build --wait --wait-timeout 180` + `docker compose -f docker-compose.prod.yml exec -T api-gateway node --import /app/esm-register.mjs /app/packages/db/dist/seed.js`):
+    - **Container Health (`6/6 healthy`):** `footstats-postgres-prod` (`healthy`), `footstats-redis-prod` (`healthy`), `footstats-redpanda-prod` (`healthy`), `footstats-meilisearch-prod` (`healthy`), `footstats-api-gateway-prod` (`healthy`, `0.0.0.0:4000->4000`), `footstats-web-prod` (`healthy`, `0.0.0.0:3000->3000`).
+    - **Seeded DB & Sanity Checks:** `9` countries, `9` competitions, `9` seasons, `44` teams seeded; `GET /api/v1/matches/live` → `200` (`4360` B), `GET /api/v1/competitions` → `200` (`3391` B), `GET /` (`web`) → `200` (`56948` B).
+    - **Note:** `docker-compose.prod.yml` shares Compose project name `footstats` with dev, so bringing up prod recreated dev infra containers into `footstats-*-prod` using distinct `*_prod_data` volumes (`footstats-redpanda-console` flagged as orphan).
+  - [x] k6 Load Test Execution (`docker run --rm --network footstats_footstats-net -v "c:\Users\tijil\FootStats\scripts:/scripts:ro" -e BASE_URL=http://api-gateway:4000 grafana/k6:latest run /scripts/load-test.js`, exit code `0`, `125` max VUs, `2m22.9s`):
+    - **Checks:** `18858 / 18858` (**`100.00%`** passed, `0` failed) — `GET /api/v1/matches/live`, `GET /api/v1/competitions`, WS upgrade `101`, Socket.IO `room:dashboard`.
+    - **`http_req_duration`:** `avg=2.43ms`, `med=2.29ms`, `p(90)=3.42ms`, **`p(95)=4.09ms`**, `max=25.01ms` (`<250ms` ✅).
+    - **`live_matches_duration`:** `avg=2.54ms`, `med=2.39ms`, `p(90)=3.55ms`, **`p(95)=4.3ms`**, `max=25.01ms` (`<250ms` ✅).
+    - **`competitions_duration`:** `avg=2.33ms`, `med=2.22ms`, `p(90)=3.27ms`, **`p(95)=3.87ms`**, `max=18.48ms` (`<250ms` ✅).
+    - **`ws_connect_duration`:** `avg=4.68ms`, `med=3.5ms`, `p(90)=8ms`, **`p(95)=13ms`**, `max=38ms` (`<250ms` ✅).
+    - **Errors & Throughput:** `http_req_failed=0.00%` (`0/9102`, `<1%` ✅), `http_error_rate=0.00%` (`0/9102`, `<1%` ✅), `ws_error_rate=0.00%` (`0/327`, `<5%` ✅), `http_reqs=9102` (`63.69/s`), `ws_events_received=5464` (`38.23/s`), `ws_sessions=342` (`15s` avg), `data_received=43 MB` (`299 kB/s`).
 
 ---
 
@@ -240,6 +251,9 @@
 | BUG-005 | Phase 6 | `apps/web/src/lib/api.ts`, `apps/web/src/components/ui/SpotlightMatchCard.tsx`, `apps/web/src/app/match/[id]/page.tsx` | Added comprehensive snake_case/camelCase API response normalizer in `src/lib/api.ts` (unwrapping `matches/:id` joined columns, `predictions/*/ticks`, `competitions/:id/fixtures`, `teams/:id`, `players/:id`, `news`, and `search`), replaced static `38%/28%/34%` & `45%/25%/30%` fallbacks with real ML / dynamic Poisson probabilities, and added null-safe event type normalization (`ev.eventType ?? ev.event_type ?? 'EVENT'`) to fix `TypeError: Cannot read properties of undefined (reading 'replace')`. |
 | BUG-006 | Phase 6 | `apps/web/src/app/match/[id]/page.tsx`, `apps/web/src/lib/api.ts`, `apps/web/src/lib/demo-telemetry.ts`, `apps/web/src/components/ui/TacticalPitchSVG.tsx` | Added `reconcileMatchLineupsWithSquads` and parallel team profile fetching in `MatchCenterPage` plus per-club `DEMO_SQUADS` so `TacticalPitchSVG` and `LINEUPS & XI` display actual players matching home/away `team_id`s with clickable player links. |
 | BUG-007 | Phase 6 | `apps/web/src/app/competition/[id]/page.tsx`, `apps/web/src/app/team/[id]/page.tsx`, `apps/web/src/app/player/[id]/page.tsx`, `apps/web/src/app/news/page.tsx`, `apps/web/src/app/search/page.tsx` | Implemented all missing Phase 6 routes (Competition Hub, Team Hub, Cricbuzz/FotMob-style Player Profile, News Intel Feed, and Scout Search) to eliminate 404s. |
+| BUG-008 | Phase 7 | `apps/api-gateway/Dockerfile`, `apps/web/Dockerfile` | Replaced `turbo run build --filter=...` in pruned builder stages with `pnpm exec tsc -b packages/shared-types [packages/db] --force && pnpm --filter @footstats/<app> build`, resolving clean-checkout `TS6305` errors. |
+| BUG-009 | Phase 7 | `apps/api-gateway/Dockerfile` | Added native Node 22 ESM resolver hook (`/app/esm-loader.mjs` + `/app/esm-register.mjs`) mapping `@footstats/shared-types` and `@footstats/db` to `dist/index.js` and resolving extensionless relative imports (`.js` / `/index.js`), fixing `ERR_MODULE_NOT_FOUND` crash-loop under `node dist/server.js`. |
+| BUG-010 | Phase 7 | `docker-compose.prod.yml` | Mounted `./packages/db/migrations:/docker-entrypoint-initdb.d:ro` for fresh prod Postgres initialization and added `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD`, `REDIS_HOST`, and `REDIS_PORT` matching `config.js`/`connection.js`, fixing `ECONNREFUSED 127.0.0.1:5432` / Redis errors and REST 500s. |
 
 ---
 
