@@ -106,6 +106,10 @@ export default function MatchCenterPage() {
   const liveProbTicks = useLiveStore((s) => s.probabilityTicksByMatch[matchId]);
   const liveMomentumTicks = useLiveStore((s) => s.momentumTicksByMatch[matchId]);
   const connectionStatus = useLiveStore((s) => s.connectionStatus);
+  const spoilerMode = useLiveStore((s) => s.spoilerMode);
+  const isScoreRevealed = useLiveStore((s) => Boolean(s.revealedMatchIds[matchId]));
+  const revealMatchScore = useLiveStore((s) => s.revealMatchScore);
+  const scoresBlurred = spoilerMode && !isScoreRevealed;
 
   const { data: detailData } = useQuery<{
     detail: MatchDetailResponse;
@@ -234,6 +238,35 @@ export default function MatchCenterPage() {
       events,
     ],
   );
+
+  const potmPlayerId = useMemo<string | null>(() => {
+    const candidates = [
+      ...(lineups?.home?.startingXi ?? []),
+      ...(lineups?.away?.startingXi ?? []),
+      ...(lineups?.home?.substitutes ?? []),
+      ...(lineups?.away?.substitutes ?? []),
+    ];
+    let bestId: string | null = null;
+    let bestRating = -1;
+    for (const p of candidates) {
+      if (typeof p.rating === 'number' && Number.isFinite(p.rating)) {
+        const clamped = Math.max(0, Math.min(10, p.rating));
+        if (clamped > bestRating) {
+          bestRating = clamped;
+          bestId = p.playerId;
+        }
+      }
+    }
+    return bestId;
+  }, [lineups]);
+
+  const ratingPillClass = (rating: number): string => {
+    const r = Math.max(0, Math.min(10, rating));
+    if (r >= 8.0) return 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+    if (r >= 7.0) return 'bg-teal-500/20 text-teal-300 border border-teal-500/35';
+    if (r >= 6.0) return 'bg-amber-500/20 text-amber-300 border border-amber-500/35';
+    return 'bg-rose-500/20 text-rose-300 border border-rose-500/35';
+  };
 
   const probabilityTicks = useMemo<ProbabilityTick[]>(() => {
     if (liveProbTicks && liveProbTicks.length > 0) return liveProbTicks;
@@ -428,11 +461,29 @@ export default function MatchCenterPage() {
                 : formatKickoffTime(match.kickoffAt)}
             </span>
 
-            <div className="flex items-center gap-1.5 font-mono text-2xl font-bold tabular-nums text-white sm:gap-2 sm:text-3xl">
+            <button
+              type="button"
+              disabled={!scoresBlurred}
+              onClick={() => revealMatchScore(matchId)}
+              title={scoresBlurred ? 'Click to reveal score' : undefined}
+              className={cn(
+                'flex items-center gap-1.5 font-mono text-2xl font-bold tabular-nums text-white sm:gap-2 sm:text-3xl',
+                scoresBlurred && 'spoiler-blur cursor-pointer',
+              )}
+            >
               <RollingNumber value={homeScore} highlightOnChange />
               <span className="text-slate-600">-</span>
               <RollingNumber value={awayScore} highlightOnChange />
-            </div>
+            </button>
+            {scoresBlurred && (
+              <button
+                type="button"
+                onClick={() => revealMatchScore(matchId)}
+                className="mt-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-amber-300 hover:underline"
+              >
+                Reveal score
+              </button>
+            )}
 
             {stats?.home?.xg != null && stats?.away?.xg != null ? (
               <span className="mt-1 font-mono text-[10px] tabular-nums text-slate-400">
@@ -625,9 +676,18 @@ export default function MatchCenterPage() {
                       </div>
 
                       {ev.homeScoreAtEvent != null && ev.awayScoreAtEvent != null && (
-                        <span className="shrink-0 rounded border border-[#21262D] bg-[#0D1117] px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-white">
+                        <button
+                          type="button"
+                          disabled={!scoresBlurred}
+                          onClick={() => revealMatchScore(matchId)}
+                          title={scoresBlurred ? 'Click to reveal score' : undefined}
+                          className={cn(
+                            'shrink-0 rounded border border-[#21262D] bg-[#0D1117] px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-white',
+                            scoresBlurred && 'spoiler-blur cursor-pointer',
+                          )}
+                        >
                           {ev.homeScoreAtEvent}-{ev.awayScoreAtEvent}
-                        </span>
+                        </button>
                       )}
                     </div>
                   );
@@ -824,6 +884,11 @@ export default function MatchCenterPage() {
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
+                              {p.playerId === potmPlayerId && (
+                                <span className="rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                                  ★ POTM
+                                </span>
+                              )}
                               <span className="font-mono text-[10px] text-slate-500">
                                 {p.position}
                               </span>
@@ -831,12 +896,10 @@ export default function MatchCenterPage() {
                                 <span
                                   className={cn(
                                     'rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums',
-                                    p.rating >= 7.5
-                                      ? 'bg-emerald-500/20 text-emerald-300'
-                                      : 'bg-[#0D1117] text-slate-200 border border-[#21262D]',
+                                    ratingPillClass(p.rating),
                                   )}
                                 >
-                                  {p.rating.toFixed(1)}
+                                  {Math.max(0, Math.min(10, p.rating)).toFixed(1)}
                                 </span>
                               )}
                             </div>
@@ -863,9 +926,26 @@ export default function MatchCenterPage() {
                                 </span>
                                 <span className="truncate">{s.playerName}</span>
                               </div>
-                              <span className="font-mono text-[10px] text-slate-500">
-                                {s.subbedOnMinute ? `ON ${s.subbedOnMinute}'` : s.position}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                {s.playerId === potmPlayerId && (
+                                  <span className="rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                                    ★ POTM
+                                  </span>
+                                )}
+                                <span className="font-mono text-[10px] text-slate-500">
+                                  {s.subbedOnMinute ? `ON ${s.subbedOnMinute}'` : s.position}
+                                </span>
+                                {s.rating != null && (
+                                  <span
+                                    className={cn(
+                                      'rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums',
+                                      ratingPillClass(s.rating),
+                                    )}
+                                  >
+                                    {Math.max(0, Math.min(10, s.rating)).toFixed(1)}
+                                  </span>
+                                )}
+                              </div>
                             </Link>
                           ))}
                         </div>

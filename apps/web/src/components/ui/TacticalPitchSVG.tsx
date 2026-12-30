@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Activity, Crosshair, Flame, Layers, ShieldAlert, X } from 'lucide-react';
+import { Activity, Crosshair, Flame, Layers, ShieldAlert, Target, X } from 'lucide-react';
 import {
   CARD_EVENTS,
   EventType,
@@ -81,10 +81,101 @@ function resolvePlayerCoords(
   return { x: toSvgX(xPct), y: toSvgY(yPct) };
 }
 
-function resolveEventCoords(event: MatchEvent, index: number): { x: number; y: number; shotTarget?: { x: number; y: number } } {
+type ShotOutcome = 'goal' | 'on_target' | 'blocked' | 'off_target';
+
+interface ShotMarker {
+  event: MatchEvent;
+  x: number;
+  y: number;
+  xg: number;
+  radius: number;
+  outcome: ShotOutcome;
+  color: string;
+  target: { x: number; y: number };
+}
+
+function clampRating(rating: number): number {
+  return Math.max(0, Math.min(10, rating));
+}
+
+function getRatingPillStyle(rating: number): { bg: string; text: string; border: string } {
+  const r = clampRating(rating);
+  if (r >= 8.0) return { bg: '#10B981', text: '#04120E', border: '#6EE7B7' };
+  if (r >= 7.0) return { bg: '#2DD4BF', text: '#041210', border: '#99F6E4' };
+  if (r >= 6.0) return { bg: '#F59E0B', text: '#160E02', border: '#FDE68A' };
+  return { bg: '#F43F5E', text: '#FFFFFF', border: '#FDA4AF' };
+}
+
+function isShotEvent(event: MatchEvent): boolean {
+  const evType = (event.eventType ?? '').toUpperCase() as string;
+  if (GOAL_EVENTS.has(event.eventType ?? EventType.KICKOFF)) return true;
+  if (
+    evType === 'SHOT_ON_TARGET' ||
+    evType === 'SHOT_OFF_TARGET' ||
+    evType === 'SHOT_BLOCKED' ||
+    evType === 'PENALTY_MISSED' ||
+    evType === 'MISSED_PENALTY' ||
+    evType === 'BIG_CHANCE_MISSED'
+  ) {
+    return true;
+  }
   const detail = event.detail as Record<string, unknown>;
-  const rawX = typeof detail?.shotX === 'number' ? detail.shotX : null;
-  const rawY = typeof detail?.shotY === 'number' ? detail.shotY : null;
+  return (
+    typeof detail?.xg === 'number' ||
+    (typeof detail?.shotX === 'number' && typeof detail?.shotY === 'number')
+  );
+}
+
+function resolveShotOutcome(event: MatchEvent): ShotOutcome {
+  const evType = (event.eventType ?? EventType.KICKOFF);
+  const evStr = (evType as string).toUpperCase();
+  if (GOAL_EVENTS.has(evType)) return 'goal';
+  const detail = event.detail as Record<string, unknown>;
+  const rawOutcome = typeof detail?.outcome === 'string' ? detail.outcome.toLowerCase() : '';
+  if (rawOutcome === 'goal') return 'goal';
+  if (rawOutcome === 'blocked' || evStr === 'SHOT_BLOCKED') return 'blocked';
+  if (
+    rawOutcome === 'saved' ||
+    rawOutcome === 'on_target' ||
+    detail?.onTarget === true ||
+    evStr === 'SHOT_ON_TARGET'
+  ) {
+    return 'on_target';
+  }
+  return 'off_target';
+}
+
+function getShotOutcomeColor(outcome: ShotOutcome): string {
+  switch (outcome) {
+    case 'goal':
+      return '#10B981';
+    case 'on_target':
+      return '#38BDF8';
+    case 'blocked':
+      return '#F59E0B';
+    case 'off_target':
+    default:
+      return '#F43F5E';
+  }
+}
+
+function resolveEventCoords(
+  event: MatchEvent,
+  index: number,
+): { x: number; y: number; shotTarget?: { x: number; y: number } } {
+  const detail = event.detail as Record<string, unknown>;
+  const rawX =
+    typeof detail?.shotX === 'number'
+      ? detail.shotX
+      : typeof detail?.x === 'number'
+        ? detail.x
+        : null;
+  const rawY =
+    typeof detail?.shotY === 'number'
+      ? detail.shotY
+      : typeof detail?.y === 'number'
+        ? detail.y
+        : null;
 
   const evType = event.eventType ?? EventType.KICKOFF;
   const isHome = event.isHome !== false;
@@ -104,7 +195,11 @@ function resolveEventCoords(event: MatchEvent, index: number): { x: number; y: n
       : 14
     : CARD_EVENTS.has(evType)
       ? 42 + ((index * 13) % 24)
-      : 50;
+      : isShotEvent(event)
+        ? isHome
+          ? 76 + ((index * 7) % 16)
+          : 8 + ((index * 7) % 16)
+        : 50;
   const baseYPct = 22 + ((index * 19 + event.minute * 7) % 56);
 
   return {
@@ -134,6 +229,7 @@ export function TacticalPitchSVG({
 }: TacticalPitchSVGProps) {
   const [showFormations, setShowFormations] = useState(true);
   const [showHeatZones, setShowHeatZones] = useState(true);
+  const [showShots, setShowShots] = useState(true);
   const [showEvents, setShowEvents] = useState(true);
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
 
@@ -144,6 +240,48 @@ export function TacticalPitchSVG({
     [events, activeEventId],
   );
 
+  const homeXI = lineups?.home?.startingXi ?? [];
+  const awayXI = lineups?.away?.startingXi ?? [];
+
+  const potmPlayerId = useMemo<string | null>(() => {
+    let bestId: string | null = null;
+    let bestRating = -1;
+    for (const p of [...homeXI, ...awayXI]) {
+      if (typeof p.rating === 'number' && Number.isFinite(p.rating)) {
+        const clamped = clampRating(p.rating);
+        if (clamped > bestRating) {
+          bestRating = clamped;
+          bestId = p.playerId;
+        }
+      }
+    }
+    return bestId;
+  }, [homeXI, awayXI]);
+
+  const shotMarkers = useMemo<ShotMarker[]>(() => {
+    const markers: ShotMarker[] = [];
+    events.forEach((ev, idx) => {
+      if (!isShotEvent(ev)) return;
+      const { x, y } = resolveEventCoords(ev, idx);
+      const detail = ev.detail as Record<string, unknown>;
+      const rawXg = typeof detail?.xg === 'number' && Number.isFinite(detail.xg) ? detail.xg : 0.14;
+      const xg = Math.max(0.02, Math.min(1, rawXg));
+      const outcome = resolveShotOutcome(ev);
+      const isHome = ev.isHome !== false;
+      markers.push({
+        event: ev,
+        x,
+        y,
+        xg,
+        radius: 6 + Math.sqrt(xg) * 11,
+        outcome,
+        color: getShotOutcomeColor(outcome),
+        target: { x: isHome ? PAD_X + FIELD_W : PAD_X, y: PAD_Y + FIELD_H / 2 },
+      });
+    });
+    return markers;
+  }, [events]);
+
   const handlePinClick = (event: MatchEvent) => {
     const next = activeEventId === event.id ? null : event;
     setInternalSelectedId(next?.id ?? null);
@@ -152,9 +290,6 @@ export function TacticalPitchSVG({
 
   const homeHeatOpacity = Math.min(0.45, Math.max(0.14, pressureHome / 170));
   const awayHeatOpacity = Math.min(0.45, Math.max(0.14, pressureAway / 170));
-
-  const homeXI = lineups?.home?.startingXi ?? [];
-  const awayXI = lineups?.away?.startingXi ?? [];
 
   return (
     <div className="relative overflow-hidden rounded-lg border border-[#21262D] bg-[#161B22] p-4">
@@ -201,6 +336,19 @@ export function TacticalPitchSVG({
           >
             <Flame className="h-3 w-3" />
             Pressure
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowShots((v) => !v)}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
+              showShots
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-[#30363D] bg-[#0D1117] text-slate-400 hover:text-white',
+            )}
+          >
+            <Target className="h-3 w-3" />
+            Shots ({shotMarkers.length})
           </button>
           <button
             type="button"
@@ -374,21 +522,58 @@ export function TacticalPitchSVG({
                       {getLastName(player.playerName)}
                       {player.isCaptain ? ' (C)' : ''}
                     </text>
-                    {player.rating != null && (
-                      <g transform="translate(15, -15)">
-                        <rect x={-11} y={-8} width={22} height={14} rx={4} fill="#10B981" />
-                        <text
-                          y={2}
-                          textAnchor="middle"
-                          fill="#04120E"
-                          fontSize="8.5"
-                          fontWeight="700"
-                          fontFamily="monospace"
-                        >
-                          {player.rating.toFixed(1)}
-                        </text>
-                      </g>
-                    )}
+                    {player.rating != null && (() => {
+                      const pill = getRatingPillStyle(player.rating);
+                      const isPotm = player.playerId === potmPlayerId;
+                      return (
+                        <g transform="translate(16, -15)">
+                          {isPotm && (
+                            <g transform="translate(-16, -13)">
+                              <rect
+                                x={-21}
+                                y={-7}
+                                width={42}
+                                height={12}
+                                rx={3}
+                                fill="#F59E0B"
+                                stroke="#FDE68A"
+                                strokeWidth="0.8"
+                              />
+                              <text
+                                y={2}
+                                textAnchor="middle"
+                                fill="#160E02"
+                                fontSize="7.2"
+                                fontWeight="800"
+                                fontFamily="monospace"
+                              >
+                                ★ POTM
+                              </text>
+                            </g>
+                          )}
+                          <rect
+                            x={-12}
+                            y={-8}
+                            width={24}
+                            height={14}
+                            rx={4}
+                            fill={pill.bg}
+                            stroke={isPotm ? '#FDE68A' : pill.border}
+                            strokeWidth={isPotm ? 1.4 : 0.7}
+                          />
+                          <text
+                            y={2}
+                            textAnchor="middle"
+                            fill={pill.text}
+                            fontSize="8.5"
+                            fontWeight="800"
+                            fontFamily="monospace"
+                          >
+                            {clampRating(player.rating).toFixed(1)}
+                          </text>
+                        </g>
+                      );
+                    })()}
                   </g>
                 );
               })}
@@ -434,21 +619,106 @@ export function TacticalPitchSVG({
                       {getLastName(player.playerName)}
                       {player.isCaptain ? ' (C)' : ''}
                     </text>
-                    {player.rating != null && (
-                      <g transform="translate(15, -15)">
-                        <rect x={-11} y={-8} width={22} height={14} rx={4} fill="#38BDF8" />
-                        <text
-                          y={2}
-                          textAnchor="middle"
-                          fill="#04111B"
-                          fontSize="8.5"
-                          fontWeight="700"
-                          fontFamily="monospace"
-                        >
-                          {player.rating.toFixed(1)}
-                        </text>
-                      </g>
+                    {player.rating != null && (() => {
+                      const pill = getRatingPillStyle(player.rating);
+                      const isPotm = player.playerId === potmPlayerId;
+                      return (
+                        <g transform="translate(16, -15)">
+                          {isPotm && (
+                            <g transform="translate(-16, -13)">
+                              <rect
+                                x={-21}
+                                y={-7}
+                                width={42}
+                                height={12}
+                                rx={3}
+                                fill="#F59E0B"
+                                stroke="#FDE68A"
+                                strokeWidth="0.8"
+                              />
+                              <text
+                                y={2}
+                                textAnchor="middle"
+                                fill="#160E02"
+                                fontSize="7.2"
+                                fontWeight="800"
+                                fontFamily="monospace"
+                              >
+                                ★ POTM
+                              </text>
+                            </g>
+                          )}
+                          <rect
+                            x={-12}
+                            y={-8}
+                            width={24}
+                            height={14}
+                            rx={4}
+                            fill={pill.bg}
+                            stroke={isPotm ? '#FDE68A' : pill.border}
+                            strokeWidth={isPotm ? 1.4 : 0.7}
+                          />
+                          <text
+                            y={2}
+                            textAnchor="middle"
+                            fill={pill.text}
+                            fontSize="8.5"
+                            fontWeight="800"
+                            fontFamily="monospace"
+                          >
+                            {clampRating(player.rating).toFixed(1)}
+                          </text>
+                        </g>
+                      );
+                    })()}
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
+          {/* Shot-Map Coordinate Markers (xG sized, outcome colored) */}
+          {showShots && shotMarkers.length > 0 && (
+            <g>
+              {shotMarkers.map((shot) => {
+                const isSelected = activeEventId === shot.event.id;
+                return (
+                  <g
+                    key={`shot-${shot.event.id}`}
+                    onClick={() => handlePinClick(shot.event)}
+                    className="cursor-pointer"
+                  >
+                    {(shot.outcome === 'goal' || isSelected) && (
+                      <line
+                        x1={shot.x}
+                        y1={shot.y}
+                        x2={shot.target.x}
+                        y2={shot.target.y}
+                        stroke={shot.color}
+                        strokeWidth={isSelected ? 2.2 : 1.4}
+                        strokeDasharray="4 4"
+                        strokeOpacity={isSelected ? 0.9 : 0.4}
+                      />
                     )}
+                    <circle
+                      cx={shot.x}
+                      cy={shot.y}
+                      r={shot.radius + (isSelected ? 5 : 2)}
+                      fill={shot.color}
+                      fillOpacity={isSelected ? 0.28 : 0.14}
+                    />
+                    <circle
+                      cx={shot.x}
+                      cy={shot.y}
+                      r={shot.radius}
+                      fill={shot.color}
+                      fillOpacity={shot.outcome === 'goal' ? 0.92 : 0.65}
+                      stroke={shot.outcome === 'goal' ? '#ECFDF5' : shot.color}
+                      strokeWidth={isSelected ? 2.5 : shot.outcome === 'goal' ? 1.8 : 1.2}
+                    />
+                    <title>
+                      {`${shot.event.playerName || 'Shot'} (${shot.event.minute}') • xG ${shot.xg.toFixed(2)} • ${shot.outcome.replace('_', ' ')}`}
+                    </title>
                   </g>
                 );
               })}
@@ -601,7 +871,7 @@ export function TacticalPitchSVG({
 
       {/* Pitch Legend */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
             {homeTeamName} (L → R)
@@ -610,10 +880,23 @@ export function TacticalPitchSVG({
             <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
             {awayTeamName} (R → L)
           </span>
+          <span className="hidden h-3 w-px bg-[#30363D] sm:inline-block" />
+          <span className="flex items-center gap-1 font-mono text-[10px]">
+            <span className="h-2 w-2 rounded-full bg-[#10B981]" /> Goal
+          </span>
+          <span className="flex items-center gap-1 font-mono text-[10px]">
+            <span className="h-2 w-2 rounded-full bg-[#38BDF8]" /> On Target
+          </span>
+          <span className="flex items-center gap-1 font-mono text-[10px]">
+            <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> Blocked
+          </span>
+          <span className="flex items-center gap-1 font-mono text-[10px]">
+            <span className="h-2 w-2 rounded-full bg-[#F43F5E]" /> Off Target
+          </span>
         </div>
         <span className="flex items-center gap-1 font-mono text-[10px] text-slate-500">
           <ShieldAlert className="h-3 w-3 text-amber-400" />
-          Click any player node for profile or pin for shot xG
+          Shot size = xG • Click player for profile or marker for telemetry
         </span>
       </div>
     </div>

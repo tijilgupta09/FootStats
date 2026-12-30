@@ -22,6 +22,26 @@ import { normalizeMatchEvent, type MomentumTick } from '@/lib/api';
 export type ConnectionStatus = 'connected' | 'connecting' | 'reconnecting' | 'offline';
 export type DataSourceMode = 'live' | 'simulation';
 
+const SPOILER_MODE_STORAGE_KEY = 'footstats:spoiler-mode';
+
+function readPersistedSpoilerMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SPOILER_MODE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writePersistedSpoilerMode(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SPOILER_MODE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
 export interface LiveMatchOverlay {
   homeScore?: number;
   awayScore?: number;
@@ -61,10 +81,18 @@ interface LiveStoreState {
   momentumTicksByMatch: Record<string, MomentumTick[]>;
   activeFlashes: ActiveFlashBanner[];
   goalFlashMatchIds: Record<string, number>;
+  spoilerMode: boolean;
+  revealedMatchIds: Record<string, boolean>;
 
   setConnectionStatus: (status: ConnectionStatus) => void;
   setConnectionInfo: (info: ConnectionInfo) => void;
   setDataSource: (mode: DataSourceMode) => void;
+  hydrateSpoilerMode: () => void;
+  setSpoilerMode: (enabled: boolean) => void;
+  toggleSpoilerMode: () => void;
+  revealMatchScore: (matchId: string) => void;
+  hideMatchScore: (matchId: string) => void;
+  resetRevealedScores: () => void;
   applyDashboardDelta: (delta: DashboardDelta) => void;
   applyMatchEvent: (delta: MatchEventDelta) => void;
   applyMatchStats: (delta: MatchStatsDelta) => void;
@@ -98,6 +126,8 @@ export const useLiveStore = create<LiveStoreState>((set, get) => ({
   momentumTicksByMatch: {},
   activeFlashes: [],
   goalFlashMatchIds: {},
+  spoilerMode: false,
+  revealedMatchIds: {},
 
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
 
@@ -108,6 +138,47 @@ export const useLiveStore = create<LiveStoreState>((set, get) => ({
     }),
 
   setDataSource: (dataSource) => set({ dataSource }),
+
+  hydrateSpoilerMode: () =>
+    set({
+      spoilerMode: readPersistedSpoilerMode(),
+    }),
+
+  setSpoilerMode: (enabled) => {
+    writePersistedSpoilerMode(enabled);
+    set({
+      spoilerMode: enabled,
+      revealedMatchIds: {},
+    });
+  },
+
+  toggleSpoilerMode: () =>
+    set((state) => {
+      const next = !state.spoilerMode;
+      writePersistedSpoilerMode(next);
+      return {
+        spoilerMode: next,
+        revealedMatchIds: {},
+      };
+    }),
+
+  revealMatchScore: (matchId) =>
+    set((state) => ({
+      revealedMatchIds: {
+        ...state.revealedMatchIds,
+        [matchId]: true,
+      },
+    })),
+
+  hideMatchScore: (matchId) =>
+    set((state) => {
+      if (!state.revealedMatchIds[matchId]) return state;
+      const next = { ...state.revealedMatchIds };
+      delete next[matchId];
+      return { revealedMatchIds: next };
+    }),
+
+  resetRevealedScores: () => set({ revealedMatchIds: {} }),
 
   applyDashboardDelta: (delta) =>
     set((state) => {

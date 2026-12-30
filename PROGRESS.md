@@ -1,7 +1,7 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 30, 2026 (Phase 3 `GoalApiProvider` Env-Gated Contract & Schema Audit Complete — tightened `GOAL_API_ENABLED=true` + `GOAL_API_KEY` gating, normalized blank base URL/auth headers, hardened upstream response parsing against missing/malformed optional fields, and closed queue item; 38/38 provider tests passing & `api-gateway` `tsc --noEmit` green)  
-> **Previous Update:** December 30, 2026 (Phase 3 `GoalApiProvider` Added — opt-in adapter behind `provider.factory.ts` with env-var gating, retries/timeouts, and offline unit tests; 33/33 provider tests passing)  
+> **Last Updated:** December 30, 2026 (Phase 6 Match Center Visuals, Ctrl+K Command Search, Spoiler Guard & Docs Hygiene — added xG-sized shot-map markers, live 0–10 rating pills + POTM badge, cumulative xG step comparison, Ctrl+K command-search trigger in `BroadcastHeader.tsx`, persisted `spoilerMode` toggle in `useLiveStore.ts`, and removed stale Future Milestones block)  
+> **Previous Update:** December 30, 2026 (Phase 3 `GoalApiProvider` Env-Gated Contract & Schema Audit Complete — tightened `GOAL_API_ENABLED=true` + `GOAL_API_KEY` gating, normalized blank base URL/auth headers, hardened upstream response parsing against missing/malformed optional fields, and closed queue item; 38/38 provider tests passing & `api-gateway` `tsc --noEmit` green)  
 > **Repository Commit:** `21fc661` (`Phase 7 Complete — Multi-Stage Production Dockerfiles, docker-compose.prod.yml, GitHub Actions CI/CD, & k6 Load Test Script created`; local Phase 6 Stadium Night & Mobile UI edits uncommitted)  
 > **Turborepo Build & CI Status:** ⚠️ `main` CI run `#51999802721` (job `160777102856`) failed in `Typecheck all workspaces` (TS6305: missing composite `packages/shared-types/dist/index.d.ts` & `packages/db/dist/index.d.ts` on clean checkout, cascading implicit-`any` errors in `apps/api-gateway/src/infra/socket.ts`; unit tests & build skipped). Fixed locally in `.github/workflows/ci.yml` with `tsc -b --force` — pending push to `main` for green GitHub Actions confirmation. Remaining runtime verifications: live API-Football key, Docker prod stack, and k6 load test execution.
 
@@ -189,6 +189,7 @@ _None — all queue items resolved._
   - [x] Build Team Hub (`src/app/team/[id]/page.tsx`) with `GK`/`DEF`/`MID`/`FWD` grouped squad roster, recent form, and ELO trend chart.
   - [x] Build Cricbuzz/FotMob-style Player Profile & Stats Page (`src/app/player/[id]/page.tsx`) with bio, season telemetry cards, per-90 breakdown, and match log.
   - [x] Build Intel Feed (`src/app/news/page.tsx`) and live Scout Search (`src/app/search/page.tsx`).
+  - [x] Match Center Visuals & Navigation Polish (`TacticalPitchSVG.tsx`, `ProbabilityMomentumChart.tsx`, `match/[id]/page.tsx`, `BroadcastHeader.tsx`, `useLiveStore.ts`, `globals.css`): added xG-sized shot-map coordinate markers with outcome colors, color-coded 0–10 live player rating pills + `★ POTM` badge, cumulative xG step comparison (`stepAfter` Recharts `LineChart`), `Ctrl+K` command-search modal trigger, and `localStorage`-persisted `spoilerMode` score blur/reveal guard (`useSocket.ts` untouched).
 
 ---
 
@@ -238,7 +239,7 @@ _None — all queue items resolved._
 
 ---
 
-## Reference: End-to-End Architecture & Future Milestones
+## Reference: End-to-End Architecture
 
 ### End-to-End System Architecture & Data Flow
 ```
@@ -290,13 +291,3 @@ _None — all queue items resolved._
 │           Team Profile (/team/[id]), News (/news), Search (/search)           │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
-
-### Future Milestones (Post-Backend Verification)
-- **Frontend Application (`apps/web`, Next.js 15 / React 19):**
-  - Tailwind CSS, shadcn/ui, Lucide icons, TanStack Query, Zustand, `@footstats/shared-types`.
-  - Real-time `useSocket` hook (`dashboard`, `match:<id>`, `competition:<id>`), flash banner toast/ticker, animated score/table shifts.
-  - Views: `/` (Live Dashboard), `/match/[id]` (Match Center with pitch/lineups/timeline/H2H/Recharts win probability), `/competition/[id]` (Competition Hub), `/team/[id]` (Team Profile & ELO chart), `/news` (News Feed), `/search` (Global Search).
-- **Production Hardening, Load Testing & CI/CD:**
-  - Multi-stage production `Dockerfile`s, `docker-compose.prod.yml` / Kubernetes / Helm.
-  - k6 / Locust WebSocket concurrency & Kafka throughput stress testing.
-  - GitHub Actions CI/CD, Prometheus metrics exporter, Pino structured logging & tracing.
