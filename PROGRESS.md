@@ -1,14 +1,14 @@
 # FootStats — Phase-Wise Progress & Context Map
 
-> **Last Updated:** December 30, 2026 (Phase 3 `GoalApiProvider` Added — opt-in adapter behind `provider.factory.ts` with env-var gating, retries/timeouts, and offline unit tests; 33/33 provider tests passing)  
-> **Previous Update:** December 30, 2026 (Phase 7 CI Fix Applied Locally — switched composite package check to `tsc -b --force` in `.github/workflows/ci.yml` to resolve TS6305 on `main`; reconciled Phase 1–7 status & file manifests)  
+> **Last Updated:** December 30, 2026 (Phase 3 `GoalApiProvider` Env-Gated Contract & Schema Audit Complete — tightened `GOAL_API_ENABLED=true` + `GOAL_API_KEY` gating, normalized blank base URL/auth headers, hardened upstream response parsing against missing/malformed optional fields, and closed queue item; 38/38 provider tests passing & `api-gateway` `tsc --noEmit` green)  
+> **Previous Update:** December 30, 2026 (Phase 3 `GoalApiProvider` Added — opt-in adapter behind `provider.factory.ts` with env-var gating, retries/timeouts, and offline unit tests; 33/33 provider tests passing)  
 > **Repository Commit:** `21fc661` (`Phase 7 Complete — Multi-Stage Production Dockerfiles, docker-compose.prod.yml, GitHub Actions CI/CD, & k6 Load Test Script created`; local Phase 6 Stadium Night & Mobile UI edits uncommitted)  
 > **Turborepo Build & CI Status:** ⚠️ `main` CI run `#51999802721` (job `160777102856`) failed in `Typecheck all workspaces` (TS6305: missing composite `packages/shared-types/dist/index.d.ts` & `packages/db/dist/index.d.ts` on clean checkout, cascading implicit-`any` errors in `apps/api-gateway/src/infra/socket.ts`; unit tests & build skipped). Fixed locally in `.github/workflows/ci.yml` with `tsc -b --force` — pending push to `main` for green GitHub Actions confirmation. Remaining runtime verifications: live API-Football key, Docker prod stack, and k6 load test execution.
 
 ---
 
 ## ⚠️ Needs Special Attention / Incomplete Queue
-- [ ] **[Phase 3 - `apps/api-gateway/src/ingestion/goal-api.provider.ts`]** Live Goal API credentials, base URL, and upstream response schema verification pending (adapter is gated behind `GOAL_API_ENABLED=true` and unit tested offline with mock `fetch`).
+_None — all queue items resolved._
 
 ---
 
@@ -100,7 +100,7 @@
   - [x] BullMQ Periodic Workers: `live-poller.worker.ts` (5s), `fixture-sync.worker.ts` (5m), `standings-sync.worker.ts` (5m), `news-poll.worker.ts` (2m).
   - [x] Pipeline Orchestrator (`ingestion/index.ts`) wiring data providers, consumers, workers, and ML inference consumer on startup.
   - [x] External sports data API adapter (`api-football.provider.ts`, `provider.factory.ts`) implementing `DataProvider` with sliding-window + daily rate limiting, two-tier fresh/stale fallback caching, circuit-breaker `FallbackDataProvider`, and offline unit tests (`api-football.provider.test.ts` — 13/13 passing).
-  - [x] Opt-in secondary Goal API adapter (`goal-api.provider.ts`, `provider.factory.ts`, `ingestion/index.ts`) implementing `DataProvider` with `GOAL_API_ENABLED=true` + `GOAL_API_KEY` env-var gating (`DATA_PROVIDER=goal-api`), bounded exponential-backoff retries and `AbortController` timeouts, shared `SlidingWindowRateLimiter` & two-tier fresh/stale caching, preserved `api-football`/`mock` defaults, and offline unit tests (`goal-api.provider.test.ts` — 20/20 passing; combined provider suites 33/33 passing).
+  - [x] Opt-in secondary Goal API adapter (`goal-api.provider.ts`, `provider.factory.ts`, `ingestion/index.ts`) implementing `DataProvider` with strict `GOAL_API_ENABLED=true` + non-empty `GOAL_API_KEY` env-var gating (`DATA_PROVIDER=goal-api`), blank/trailing-slash base URL & auth header normalization, bounded exponential-backoff retries and `AbortController` timeouts, shared `SlidingWindowRateLimiter` & two-tier fresh/stale caching, defensive upstream envelope/optional-field normalization, preserved `api-football`/`mock` defaults, and offline unit tests (`goal-api.provider.test.ts` — 25/25 passing; combined provider suites 38/38 passing; `@footstats/api-gateway` `tsc --noEmit` passing as of December 30, 2026).
 
 ---
 

@@ -6,9 +6,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MatchStatus, EventType } from '@footstats/shared-types';
 import {
+  DEFAULT_GOAL_API_AUTH_HEADER,
+  DEFAULT_GOAL_API_BASE_URL,
   GoalApiProvider,
   mapGoalApiStatus,
   mapGoalApiEventType,
+  mapGoalApiStats,
+  mapGoalApiLineups,
   parseGoalApiMatchday,
   mapGoalApiMatchToRawMatch,
   mapGoalApiMatchToRawFixture,
@@ -228,6 +232,123 @@ describe('Goal API Mapping Helpers', () => {
     assert.equal(rows[0]?.form, 'W-W-D-W-W');
     assert.equal(rows[1]?.position, 2);
     assert.equal(rows[1]?.form, 'W-D-W-W-W');
+  });
+
+  it('defensively normalizes missing, null, and malformed optional upstream fields without throwing', () => {
+    assert.equal(mapGoalApiStatus(123 as unknown as string), MatchStatus.SCHEDULED);
+    assert.equal(mapGoalApiEventType(null, 456 as unknown as string), null);
+    assert.equal(parseGoalApiMatchday('7' as unknown as number, null), 7);
+    assert.equal(parseGoalApiMatchday(undefined, 999 as unknown as string), null);
+
+    assert.equal(mapGoalApiStats('invalid' as unknown as GoalApiMatchItem['stats']), undefined);
+    assert.equal(
+      mapGoalApiStats({
+        home: { xg: { bad: true } as unknown as number, possession: null },
+        away: null as unknown as Record<string, never>,
+      }),
+      undefined,
+    );
+    assert.equal(mapGoalApiLineups([] as unknown as GoalApiMatchItem['lineups']), undefined);
+    assert.deepEqual(
+      mapGoalApiLineups({
+        home: {
+          formation: null,
+          starters: [null as unknown as { name: string }, { name: '  ', number: '10' as unknown as number }],
+          substitutes: 'bad' as unknown as [],
+        },
+      }),
+      {
+        home: {
+          formation: '',
+          players: [{ name: 'Unknown', number: 10, position: '', isStarter: true }],
+        },
+        away: { formation: '', players: [] },
+      },
+    );
+
+    const partialMatch = mapGoalApiMatchToRawMatch({
+      id: 404,
+      kickoffAt: undefined,
+      competition: undefined,
+      homeTeam: undefined,
+      awayTeam: null,
+      score: { home: '2' as unknown as number, away: null, halftime: null },
+      events: [
+        null,
+        { type: 'unknown' },
+        { type: 'goal', minute: '44' as unknown as number, teamSide: 'HOME', playerName: '  A. Striker  ' },
+      ],
+      stats: null,
+      lineups: null,
+    } as unknown as GoalApiMatchItem);
+
+    assert.equal(partialMatch.providerId, '404');
+    assert.equal(partialMatch.status, MatchStatus.SCHEDULED);
+    assert.equal(partialMatch.homeTeamName, 'Unknown');
+    assert.equal(partialMatch.awayTeamName, 'Unknown');
+    assert.equal(partialMatch.competitionName, 'Unknown');
+    assert.equal(partialMatch.homeScore, 2);
+    assert.equal(partialMatch.awayScore, 0);
+    assert.equal(partialMatch.homeHtScore, null);
+    assert.equal(partialMatch.kickoffAt, '');
+    assert.equal(partialMatch.events?.length, 1);
+    assert.equal(partialMatch.events?.[0]?.minute, 44);
+    assert.equal(partialMatch.events?.[0]?.teamSide, 'home');
+    assert.equal(partialMatch.events?.[0]?.playerName, 'A. Striker');
+    assert.equal('stats' in partialMatch, false);
+    assert.equal('lineups' in partialMatch, false);
+
+    const partialFixture = mapGoalApiMatchToRawFixture({
+      id: 'fix-99',
+      kickoffAt: null,
+      homeTeam: undefined,
+      awayTeam: { id: 'b', name: '  Away FC ' },
+      competition: { id: 'pl' },
+      venue: { name: '   ' },
+    } as unknown as GoalApiMatchItem);
+    assert.equal(partialFixture.providerId, 'fix-99');
+    assert.equal(partialFixture.homeTeamName, 'Unknown');
+    assert.equal(partialFixture.awayTeamName, 'Away FC');
+    assert.equal(partialFixture.competitionName, 'Unknown');
+    assert.equal(partialFixture.venueName, null);
+    assert.equal(partialFixture.kickoffAt, '');
+
+    assert.deepEqual(mapGoalApiStandings(null as unknown as GoalApiStandingItem[]), []);
+    const partialStandings = mapGoalApiStandings([
+      null as unknown as GoalApiStandingItem,
+      { position: 1 } as unknown as GoalApiStandingItem,
+      {
+        position: '3' as unknown as number,
+        team: { id: 7, name: null as unknown as string },
+        played: undefined as unknown as number,
+        won: 1,
+        drawn: 1,
+        lost: 0,
+        goalsFor: 4,
+        goalsAgainst: 2,
+        points: 4,
+        form: ['w', 'd', ''] as unknown as string,
+      },
+      {
+        position: 2,
+        team: { id: '8', name: 'Club B' },
+        played: 2,
+        won: 1,
+        drawn: 1,
+        lost: 0,
+        goalsFor: 3,
+        goalsAgainst: 1,
+        points: 4,
+        form: 'W, D, W',
+      },
+    ]);
+    assert.equal(partialStandings.length, 2);
+    assert.equal(partialStandings[0]?.position, 2);
+    assert.equal(partialStandings[0]?.form, 'W-D-W');
+    assert.equal(partialStandings[1]?.teamProvId, '7');
+    assert.equal(partialStandings[1]?.teamName, 'Unknown');
+    assert.equal(partialStandings[1]?.played, 0);
+    assert.equal(partialStandings[1]?.form, 'W-D');
   });
 });
 
@@ -486,6 +607,192 @@ describe('GoalApiProvider', () => {
     const badHealth = await unhealthy.healthCheck();
     assert.equal(badHealth.isHealthy, false);
   });
+
+  it('handles alternate envelope shapes, empty error objects, malformed items, and invalid JSON', async () => {
+    let now = 1_700_000_000_000;
+    const responses: unknown[] = [
+      { data: null },
+      { data: [createSampleGoalApiMatch(), { broken: true }], error: {} },
+      [createSampleGoalApiMatch({ id: 'raw-array-1' })],
+      { matches: [createSampleGoalApiMatch({ id: 'nested-1' })], errors: [] },
+      'not-an-object-json',
+    ];
+    let idx = 0;
+
+    const provider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      maxRetries: 0,
+      redisClient: null,
+      nowFn: () => now,
+      cacheTtlSeconds: { live: 5, staleFallback: 3600 },
+      fetchFn: async () => createJsonResponse(responses[idx++] ?? { data: [] }),
+    });
+
+    assert.deepEqual(await provider.fetchLiveMatches(), []);
+
+    now += 10_000;
+    const withEmptyError = await provider.fetchLiveMatches();
+    assert.equal(withEmptyError.length, 1);
+    assert.equal(withEmptyError[0]?.providerId, 'goal-1001');
+
+    now += 10_000;
+    const fromRawArray = await provider.fetchLiveMatches();
+    assert.equal(fromRawArray.length, 1);
+    assert.equal(fromRawArray[0]?.providerId, 'raw-array-1');
+
+    now += 10_000;
+    const fromNested = await provider.fetchLiveMatches();
+    assert.equal(fromNested.length, 1);
+    assert.equal(fromNested[0]?.providerId, 'nested-1');
+
+    now += 10_000;
+    const staleAfterInvalidJson = await provider.fetchLiveMatches();
+    assert.equal(staleAfterInvalidJson.length, 1);
+    assert.equal(staleAfterInvalidJson[0]?.providerId, 'nested-1');
+
+    const standingsProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      maxRetries: 0,
+      redisClient: null,
+      fetchFn: async () =>
+        createJsonResponse({
+          standings: [
+            {
+              position: 1,
+              team: { id: 'ars-1', name: 'Arsenal' },
+              played: 1,
+              won: 1,
+              drawn: 0,
+              lost: 0,
+              goalsFor: 2,
+              goalsAgainst: 0,
+              points: 3,
+              form: 'W',
+            },
+          ],
+        }),
+    });
+    const standings = await standingsProvider.fetchStandings('PL');
+    assert.equal(standings.length, 1);
+    assert.equal(standings[0]?.teamProvId, 'ars-1');
+  });
+
+  it('normalizes blank or trailing-slash baseUrl and authHeader config to defaults', async () => {
+    const requestedUrls: string[] = [];
+    const seenHeaders: Headers[] = [];
+
+    const defaultFallbackProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      baseUrl: '   ',
+      authHeader: '   ',
+      competitionIds: ['PL'],
+      redisClient: null,
+      fetchFn: async (input, init) => {
+        requestedUrls.push(String(input));
+        seenHeaders.push(new Headers(init?.headers));
+        return createJsonResponse({ data: [] });
+      },
+    });
+    await defaultFallbackProvider.fetchLiveMatches();
+    assert.equal(requestedUrls[0], `${DEFAULT_GOAL_API_BASE_URL}/matches/live`);
+    assert.equal(seenHeaders[0]?.get(DEFAULT_GOAL_API_AUTH_HEADER), 'goal-key');
+
+    const trimmedCustomProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      baseUrl: '  https://custom.goal.example/v2///  ',
+      authHeader: ' x-goal-token ',
+      competitionIds: ['PL'],
+      redisClient: null,
+      fetchFn: async (input, init) => {
+        requestedUrls.push(String(input));
+        seenHeaders.push(new Headers(init?.headers));
+        return createJsonResponse({ data: [] });
+      },
+    });
+    await trimmedCustomProvider.fetchLiveMatches();
+    assert.equal(requestedUrls[1], 'https://custom.goal.example/v2/matches/live');
+    assert.equal(seenHeaders[1]?.get('x-goal-token'), 'goal-key');
+  });
+
+  it('uses Redis two-tier cache and SlidingWindowRateLimiter quota enforcement', async () => {
+    let now = 1_700_000_000_000;
+    const redisData = new Map<string, string>();
+    const mockRedis = {
+      async get(key: string): Promise<string | null> {
+        return redisData.get(key) ?? null;
+      },
+      async set(key: string, value: string): Promise<unknown> {
+        redisData.set(key, value);
+        return 'OK';
+      },
+    };
+
+    redisData.set('provider:goal-api:fresh:live:all', JSON.stringify([createSampleGoalApiMatch()]));
+    let httpCalls = 0;
+
+    const redisHitProvider = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      redisClient: mockRedis,
+      nowFn: () => now,
+      fetchFn: async () => {
+        httpCalls++;
+        return createJsonResponse({ data: [] });
+      },
+    });
+
+    const fromRedis = await redisHitProvider.fetchLiveMatches();
+    assert.equal(fromRedis.length, 1);
+    assert.equal(httpCalls, 0);
+
+    // Rate limiter serving stale cache when per-minute quota is reached
+    redisData.clear();
+    let limitedCalls = 0;
+    const limitedWithStale = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      requestsPerMinute: 1,
+      dailyQuota: 10,
+      redisClient: mockRedis,
+      nowFn: () => now,
+      cacheTtlSeconds: { live: 5, staleFallback: 3600 },
+      fetchFn: async () => {
+        limitedCalls++;
+        return createJsonResponse(
+          { data: [createSampleGoalApiMatch()] },
+          200,
+          { 'x-ratelimit-remaining': '4' },
+        );
+      },
+    });
+
+    const first = await limitedWithStale.fetchLiveMatches();
+    assert.equal(first.length, 1);
+    assert.equal(limitedCalls, 1);
+
+    // Expire fresh cache within same minute window -> rate limit blocks HTTP and serves stale
+    now += 10_000;
+    redisData.delete('provider:goal-api:fresh:live:all');
+    const staleOnLimit = await limitedWithStale.fetchLiveMatches();
+    assert.equal(staleOnLimit.length, 1);
+    assert.equal(limitedCalls, 1);
+
+    // Without stale cache, hitting per-minute quota rejects
+    const noStaleLimiter = new GoalApiProvider({
+      apiKey: 'goal-key',
+      competitionIds: ['PL'],
+      requestsPerMinute: 1,
+      dailyQuota: 10,
+      redisClient: null,
+      nowFn: () => now,
+      cacheTtlSeconds: { live: 1, staleFallback: 0 },
+      fetchFn: async () => createJsonResponse({ data: [] }),
+    });
+    await noStaleLimiter.fetchLiveMatches();
+    now += 2_000;
+    await assert.rejects(() => noStaleLimiter.fetchLiveMatches(), /rate limit exceeded/i);
+  });
 });
 
 describe('createDataProvider env-var gating & defaults', () => {
@@ -516,6 +823,22 @@ describe('createDataProvider env-var gating & defaults', () => {
     const fallbackAf = createDataProvider({
       DATA_PROVIDER: 'goal-api',
       GOAL_API_KEY: 'goal-key',
+      API_FOOTBALL_KEY: 'af-key',
+    });
+    assert.equal(fallbackAf.name, 'api-football');
+  });
+
+  it('falls back to default provider when DATA_PROVIDER=goal-api without GOAL_API_KEY', () => {
+    const fallbackMock = createDataProvider({
+      DATA_PROVIDER: 'goal-api',
+      GOAL_API_ENABLED: 'true',
+      GOAL_API_KEY: '   ',
+    });
+    assert.equal(fallbackMock.name, 'mock');
+
+    const fallbackAf = createDataProvider({
+      DATA_PROVIDER: 'goal-api',
+      GOAL_API_ENABLED: 'true',
       API_FOOTBALL_KEY: 'af-key',
     });
     assert.equal(fallbackAf.name, 'api-football');

@@ -211,12 +211,17 @@ function buildApiFootballProvider(env: NodeJS.ProcessEnv): ApiFootballProvider {
 
 function buildGoalApiProvider(env: NodeJS.ProcessEnv): GoalApiProvider {
   const options: GoalApiConfig = {};
-  if (env['GOAL_API_KEY'] !== undefined) options.apiKey = env['GOAL_API_KEY'];
-  if (env['GOAL_API_BASE_URL'] !== undefined) options.baseUrl = env['GOAL_API_BASE_URL'];
-  if (env['GOAL_API_AUTH_HEADER'] !== undefined) options.authHeader = env['GOAL_API_AUTH_HEADER'];
-  if (env['GOAL_API_AUTH_SCHEME'] !== undefined) {
+  if (env['GOAL_API_KEY'] !== undefined) {
+    options.apiKey = env['GOAL_API_KEY'].trim();
+  }
+  const baseUrl = env['GOAL_API_BASE_URL']?.trim();
+  if (baseUrl) options.baseUrl = baseUrl;
+  const authHeader = env['GOAL_API_AUTH_HEADER']?.trim();
+  if (authHeader) options.authHeader = authHeader;
+  const authScheme = env['GOAL_API_AUTH_SCHEME']?.trim().toLowerCase();
+  if (authScheme !== undefined && authScheme.length > 0) {
     options.authScheme =
-      env['GOAL_API_AUTH_SCHEME'].trim().toLowerCase() === 'bearer'
+      authScheme === 'bearer'
         ? ('bearer' satisfies GoalApiAuthScheme)
         : ('header' satisfies GoalApiAuthScheme);
   }
@@ -266,9 +271,9 @@ export function createDataProvider(env: NodeJS.ProcessEnv = process.env): DataPr
   }
 
   if (mode === 'goal-api') {
-    if (!goalApiEnabled) {
+    if (!isGoalApiReady) {
       console.warn(
-        '[ProviderFactory] DATA_PROVIDER=goal-api requires GOAL_API_ENABLED=true — falling back to default provider selection',
+        '[ProviderFactory] DATA_PROVIDER=goal-api requires GOAL_API_ENABLED=true and GOAL_API_KEY — falling back to default provider selection',
       );
     } else {
       const goalProvider = buildGoalApiProvider(env);

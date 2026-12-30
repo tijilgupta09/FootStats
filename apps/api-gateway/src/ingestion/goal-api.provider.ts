@@ -32,6 +32,9 @@ import type {
 
 // ─── Constants & Mappings ────────────────────────────────────
 
+export const DEFAULT_GOAL_API_BASE_URL = 'https://api.goalapi.com/v1';
+export const DEFAULT_GOAL_API_AUTH_HEADER = 'x-api-key';
+
 export const DEFAULT_GOAL_API_COMPETITIONS: readonly string[] = [
   'PL',
   'LL',
@@ -220,8 +223,52 @@ export interface GoalApiHealthResponse {
 
 // ─── Pure Mapping Helpers ────────────────────────────────────
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toIdString(value: unknown): string {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  return '';
+}
+
+function toTrimmedString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function parseOptionalInt(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.trunc(value) : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const parsed = Number.parseInt(trimmed, 10);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function normalizeBaseUrl(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim();
+  const base = trimmed.length > 0 ? trimmed : DEFAULT_GOAL_API_BASE_URL;
+  return base.replace(/\/+$/, '');
+}
+
+function normalizeAuthHeader(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim();
+  return trimmed.length > 0 ? trimmed : DEFAULT_GOAL_API_AUTH_HEADER;
+}
+
 export function mapGoalApiStatus(status: string | null | undefined): MatchStatusType {
-  const code = (status ?? '').trim().toUpperCase();
+  const code = typeof status === 'string' ? status.trim().toUpperCase() : '';
   switch (code) {
     case 'TBD':
       return MatchStatus.TO_BE_DEFINED;
@@ -279,8 +326,9 @@ export function mapGoalApiEventType(
   type: string | null | undefined,
   detail?: string | null,
 ): EventTypeValue | null {
-  const normalizedType = (type ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-  const normalizedDetail = (detail ?? '').trim().toLowerCase();
+  const normalizedType =
+    typeof type === 'string' ? type.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
+  const normalizedDetail = typeof detail === 'string' ? detail.trim().toLowerCase() : '';
 
   switch (normalizedType) {
     case 'own_goal':
@@ -358,43 +406,43 @@ export function parseGoalApiMatchday(
   matchday: number | null | undefined,
   round: string | null | undefined,
 ): number | null {
-  if (typeof matchday === 'number' && Number.isInteger(matchday) && matchday > 0) {
-    return matchday;
+  const numericMatchday = parseOptionalInt(matchday);
+  if (numericMatchday !== undefined && numericMatchday > 0) {
+    return numericMatchday;
   }
-  if (!round) return null;
+  if (typeof round !== 'string') return null;
   const match = round.match(/(\d+)\s*$/) ?? round.match(/(\d+)/);
   if (!match || !match[1]) return null;
   const parsed = Number.parseInt(match[1], 10);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function parseNumericStat(value: number | string | null | undefined): number | undefined {
+function parseNumericStat(value: unknown): number | undefined {
   if (value === null || value === undefined) return undefined;
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : undefined;
   }
+  if (typeof value !== 'string') return undefined;
   const cleaned = value.replace('%', '').trim();
   if (!cleaned) return undefined;
   const parsed = Number.parseFloat(cleaned);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function mapSingleSideStats(
-  values: GoalApiTeamStatValues | undefined,
-): RawTeamStats['home'] {
+function mapSingleSideStats(values: unknown): RawTeamStats['home'] {
   const out: RawTeamStats['home'] = {};
-  if (!values) return out;
+  if (!isRecord(values)) return out;
 
-  const possession = parseNumericStat(values.possession);
-  const xg = parseNumericStat(values.xg);
-  const totalShots = parseNumericStat(values.totalShots);
-  const shotsOnTarget = parseNumericStat(values.shotsOnTarget);
-  const corners = parseNumericStat(values.corners);
-  const fouls = parseNumericStat(values.fouls);
-  const yellowCards = parseNumericStat(values.yellowCards);
-  const redCards = parseNumericStat(values.redCards);
-  const passes = parseNumericStat(values.passes);
-  const passAccuracy = parseNumericStat(values.passAccuracy);
+  const possession = parseNumericStat(values['possession']);
+  const xg = parseNumericStat(values['xg']);
+  const totalShots = parseNumericStat(values['totalShots']);
+  const shotsOnTarget = parseNumericStat(values['shotsOnTarget']);
+  const corners = parseNumericStat(values['corners']);
+  const fouls = parseNumericStat(values['fouls']);
+  const yellowCards = parseNumericStat(values['yellowCards']);
+  const redCards = parseNumericStat(values['redCards']);
+  const passes = parseNumericStat(values['passes']);
+  const passAccuracy = parseNumericStat(values['passAccuracy']);
 
   if (possession !== undefined) out.possession = possession;
   if (xg !== undefined) out.xg = xg;
@@ -413,10 +461,11 @@ function mapSingleSideStats(
 export function mapGoalApiStats(
   stats: GoalApiMatchItem['stats'],
 ): RawTeamStats | undefined {
-  if (!stats) return undefined;
+  const rawStats: unknown = stats;
+  if (!isRecord(rawStats)) return undefined;
 
-  const home = mapSingleSideStats(stats.home);
-  const away = mapSingleSideStats(stats.away);
+  const home = mapSingleSideStats(rawStats['home']);
+  const away = mapSingleSideStats(rawStats['away']);
 
   if (Object.keys(home).length === 0 && Object.keys(away).length === 0) {
     return undefined;
@@ -425,43 +474,45 @@ export function mapGoalApiStats(
   return { home, away };
 }
 
-function mapLineupSide(side: GoalApiLineupSide | undefined): RawLineupData['home'] {
-  if (!side) {
+function mapLineupSide(side: unknown): RawLineupData['home'] {
+  if (!isRecord(side)) {
     return { formation: '', players: [] };
   }
 
   const players: RawLineupData['home']['players'] = [];
+  const pushPlayer = (entry: unknown, defaultStarter: boolean): void => {
+    if (!isRecord(entry)) return;
+    players.push({
+      name: toTrimmedString(entry['name']) ?? 'Unknown',
+      number: parseOptionalInt(entry['number']) ?? 0,
+      position: toTrimmedString(entry['position']) ?? '',
+      isStarter:
+        typeof entry['isStarter'] === 'boolean' ? entry['isStarter'] : defaultStarter,
+    });
+  };
 
-  if (side.players && side.players.length > 0) {
-    for (const p of side.players) {
-      players.push({
-        name: p.name ?? 'Unknown',
-        number: p.number ?? 0,
-        position: p.position ?? '',
-        isStarter: p.isStarter ?? true,
-      });
+  const combined = side['players'];
+  if (Array.isArray(combined) && combined.length > 0) {
+    for (const p of combined) {
+      pushPlayer(p, true);
     }
   } else {
-    for (const p of side.starters ?? []) {
-      players.push({
-        name: p.name ?? 'Unknown',
-        number: p.number ?? 0,
-        position: p.position ?? '',
-        isStarter: true,
-      });
+    const starters = side['starters'];
+    if (Array.isArray(starters)) {
+      for (const p of starters) {
+        pushPlayer(p, true);
+      }
     }
-    for (const p of side.substitutes ?? []) {
-      players.push({
-        name: p.name ?? 'Unknown',
-        number: p.number ?? 0,
-        position: p.position ?? '',
-        isStarter: false,
-      });
+    const substitutes = side['substitutes'];
+    if (Array.isArray(substitutes)) {
+      for (const p of substitutes) {
+        pushPlayer(p, false);
+      }
     }
   }
 
   return {
-    formation: side.formation ?? '',
+    formation: toTrimmedString(side['formation']) ?? '',
     players,
   };
 }
@@ -469,10 +520,12 @@ function mapLineupSide(side: GoalApiLineupSide | undefined): RawLineupData['home
 export function mapGoalApiLineups(
   lineups: GoalApiMatchItem['lineups'],
 ): RawLineupData | undefined {
-  if (!lineups || (!lineups.home && !lineups.away)) return undefined;
+  const rawLineups: unknown = lineups;
+  if (!isRecord(rawLineups)) return undefined;
+  if (!isRecord(rawLineups['home']) && !isRecord(rawLineups['away'])) return undefined;
   return {
-    home: mapLineupSide(lineups.home),
-    away: mapLineupSide(lineups.away),
+    home: mapLineupSide(rawLineups['home']),
+    away: mapLineupSide(rawLineups['away']),
   };
 }
 
@@ -480,64 +533,82 @@ export function mapGoalApiMatchToRawMatch(
   item: GoalApiMatchItem,
   providerName = 'goal-api',
 ): RawMatchData {
-  const homeTeamIdStr = String(item.homeTeam.id);
+  const rawItem: Record<string, unknown> = isRecord(item) ? item : {};
+  const homeTeamRec = isRecord(rawItem['homeTeam']) ? rawItem['homeTeam'] : null;
+  const awayTeamRec = isRecord(rawItem['awayTeam']) ? rawItem['awayTeam'] : null;
+  const compRec = isRecord(rawItem['competition']) ? rawItem['competition'] : null;
+  const scoreRec = isRecord(rawItem['score']) ? rawItem['score'] : null;
+  const htRec = scoreRec && isRecord(scoreRec['halftime']) ? scoreRec['halftime'] : null;
+
+  const homeTeamIdStr = homeTeamRec ? toIdString(homeTeamRec['id']) : '';
 
   const events: RawMatchEvent[] = [];
-  for (const ev of item.events ?? []) {
-    const mappedType = mapGoalApiEventType(ev.type, ev.detail);
-    if (!mappedType) continue;
+  const rawEvents = rawItem['events'];
+  if (Array.isArray(rawEvents)) {
+    for (const ev of rawEvents) {
+      if (!isRecord(ev)) continue;
 
-    let teamSide: 'home' | 'away';
-    if (ev.teamSide === 'home' || ev.teamSide === 'away') {
-      teamSide = ev.teamSide;
-    } else {
-      teamSide =
-        ev.teamId !== null &&
-        ev.teamId !== undefined &&
-        String(ev.teamId) === homeTeamIdStr
-          ? 'home'
-          : 'away';
-    }
+      const evType = typeof ev['type'] === 'string' ? ev['type'] : undefined;
+      const evDetail = typeof ev['detail'] === 'string' ? ev['detail'] : undefined;
+      const mappedType = mapGoalApiEventType(evType, evDetail);
+      if (!mappedType) continue;
 
-    const rawEvent: RawMatchEvent = {
-      eventType: mappedType,
-      minute: ev.minute ?? 0,
-      addedTime: ev.addedTime ?? 0,
-      playerName: ev.playerName ?? null,
-      relatedPlayerName: ev.relatedPlayerName ?? null,
-      teamSide,
-    };
+      const rawSide = toTrimmedString(ev['teamSide'])?.toLowerCase();
+      let teamSide: 'home' | 'away';
+      if (rawSide === 'home' || rawSide === 'away') {
+        teamSide = rawSide;
+      } else {
+        const eventTeamId = toIdString(ev['teamId']);
+        teamSide =
+          homeTeamIdStr.length > 0 && eventTeamId.length > 0 && eventTeamId === homeTeamIdStr
+            ? 'home'
+            : 'away';
+      }
 
-    if (ev.detail || ev.comments) {
-      rawEvent.detail = {
-        ...(ev.detail ? { detail: ev.detail } : {}),
-        ...(ev.comments ? { comments: ev.comments } : {}),
+      const rawEvent: RawMatchEvent = {
+        eventType: mappedType,
+        minute: parseOptionalInt(ev['minute']) ?? 0,
+        addedTime: parseOptionalInt(ev['addedTime']) ?? 0,
+        playerName: toTrimmedString(ev['playerName']),
+        relatedPlayerName: toTrimmedString(ev['relatedPlayerName']),
+        teamSide,
       };
-    }
 
-    events.push(rawEvent);
+      const detailText = toTrimmedString(ev['detail']);
+      const commentsText = toTrimmedString(ev['comments']);
+      if (detailText || commentsText) {
+        rawEvent.detail = {
+          ...(detailText ? { detail: detailText } : {}),
+          ...(commentsText ? { comments: commentsText } : {}),
+        };
+      }
+
+      events.push(rawEvent);
+    }
   }
 
-  const stats = mapGoalApiStats(item.stats);
-  const lineups = mapGoalApiLineups(item.lineups);
+  const stats = mapGoalApiStats(rawItem['stats'] as GoalApiMatchItem['stats']);
+  const lineups = mapGoalApiLineups(rawItem['lineups'] as GoalApiMatchItem['lineups']);
 
   const match: RawMatchData = {
-    providerId: String(item.id),
+    providerId: toIdString(rawItem['id']),
     providerName,
-    status: mapGoalApiStatus(item.status),
-    minute: item.minute ?? null,
-    addedTime: item.addedTime ?? 0,
+    status: mapGoalApiStatus(
+      typeof rawItem['status'] === 'string' ? rawItem['status'] : undefined,
+    ),
+    minute: parseOptionalInt(rawItem['minute']) ?? null,
+    addedTime: parseOptionalInt(rawItem['addedTime']) ?? 0,
     homeTeamProvId: homeTeamIdStr,
-    homeTeamName: item.homeTeam.name,
-    awayTeamProvId: String(item.awayTeam.id),
-    awayTeamName: item.awayTeam.name,
-    competitionProvId: String(item.competition.id),
-    competitionName: item.competition.name,
-    homeScore: item.score?.home ?? 0,
-    awayScore: item.score?.away ?? 0,
-    homeHtScore: item.score?.halftime?.home ?? null,
-    awayHtScore: item.score?.halftime?.away ?? null,
-    kickoffAt: item.kickoffAt,
+    homeTeamName: (homeTeamRec ? toTrimmedString(homeTeamRec['name']) : null) ?? 'Unknown',
+    awayTeamProvId: awayTeamRec ? toIdString(awayTeamRec['id']) : '',
+    awayTeamName: (awayTeamRec ? toTrimmedString(awayTeamRec['name']) : null) ?? 'Unknown',
+    competitionProvId: compRec ? toIdString(compRec['id']) : '',
+    competitionName: (compRec ? toTrimmedString(compRec['name']) : null) ?? 'Unknown',
+    homeScore: (scoreRec ? parseOptionalInt(scoreRec['home']) : undefined) ?? 0,
+    awayScore: (scoreRec ? parseOptionalInt(scoreRec['away']) : undefined) ?? 0,
+    homeHtScore: (htRec ? parseOptionalInt(htRec['home']) : undefined) ?? null,
+    awayHtScore: (htRec ? parseOptionalInt(htRec['away']) : undefined) ?? null,
+    kickoffAt: toTrimmedString(rawItem['kickoffAt']) ?? '',
   };
 
   if (stats !== undefined) {
@@ -554,51 +625,81 @@ export function mapGoalApiMatchToRawMatch(
 }
 
 export function mapGoalApiMatchToRawFixture(item: GoalApiMatchItem): RawFixture {
-  const roundName = item.round ?? null;
+  const rawItem: Record<string, unknown> = isRecord(item) ? item : {};
+  const homeTeamRec = isRecord(rawItem['homeTeam']) ? rawItem['homeTeam'] : null;
+  const awayTeamRec = isRecord(rawItem['awayTeam']) ? rawItem['awayTeam'] : null;
+  const compRec = isRecord(rawItem['competition']) ? rawItem['competition'] : null;
+
+  const roundName = toTrimmedString(rawItem['round']);
+  const rawVenue = rawItem['venue'];
   const venueName =
-    typeof item.venue === 'string'
-      ? item.venue
-      : (item.venue?.name ?? null);
+    typeof rawVenue === 'string'
+      ? toTrimmedString(rawVenue)
+      : isRecord(rawVenue)
+        ? toTrimmedString(rawVenue['name'])
+        : null;
 
   return {
-    providerId: String(item.id),
-    homeTeamProvId: String(item.homeTeam.id),
-    homeTeamName: item.homeTeam.name,
-    awayTeamProvId: String(item.awayTeam.id),
-    awayTeamName: item.awayTeam.name,
-    competitionProvId: String(item.competition.id),
-    competitionName: item.competition.name,
-    kickoffAt: item.kickoffAt,
-    matchday: parseGoalApiMatchday(item.matchday, roundName),
+    providerId: toIdString(rawItem['id']),
+    homeTeamProvId: homeTeamRec ? toIdString(homeTeamRec['id']) : '',
+    homeTeamName: (homeTeamRec ? toTrimmedString(homeTeamRec['name']) : null) ?? 'Unknown',
+    awayTeamProvId: awayTeamRec ? toIdString(awayTeamRec['id']) : '',
+    awayTeamName: (awayTeamRec ? toTrimmedString(awayTeamRec['name']) : null) ?? 'Unknown',
+    competitionProvId: compRec ? toIdString(compRec['id']) : '',
+    competitionName: (compRec ? toTrimmedString(compRec['name']) : null) ?? 'Unknown',
+    kickoffAt: toTrimmedString(rawItem['kickoffAt']) ?? '',
+    matchday: parseGoalApiMatchday(
+      parseOptionalInt(rawItem['matchday']) ?? null,
+      roundName,
+    ),
     roundName,
     venueName,
   };
 }
 
-function normalizeFormString(form: string | null | undefined): string | null {
-  if (!form) return null;
+function normalizeFormString(form: unknown): string | null {
+  if (Array.isArray(form)) {
+    const tokens = form
+      .map((entry) => (typeof entry === 'string' ? entry.trim().toUpperCase() : ''))
+      .filter((entry) => entry.length > 0);
+    return tokens.length > 0 ? tokens.join('-') : null;
+  }
+  if (typeof form !== 'string') return null;
   const trimmed = form.trim().toUpperCase();
   if (!trimmed) return null;
-  if (trimmed.includes('-')) return trimmed;
+  if (/[-,\s]+/.test(trimmed)) {
+    const tokens = trimmed.split(/[-,\s]+/).filter((part) => part.length > 0);
+    return tokens.length > 0 ? tokens.join('-') : null;
+  }
   return trimmed.split('').join('-');
 }
 
 export function mapGoalApiStandings(items: GoalApiStandingItem[]): RawStandingRow[] {
-  return items
-    .map((entry) => ({
-      teamProvId: String(entry.team.id),
-      teamName: entry.team.name,
-      position: entry.position,
-      played: entry.played,
-      won: entry.won,
-      drawn: entry.drawn,
-      lost: entry.lost,
-      goalsFor: entry.goalsFor,
-      goalsAgainst: entry.goalsAgainst,
-      points: entry.points,
-      form: normalizeFormString(entry.form),
-    }))
-    .sort((a, b) => a.position - b.position);
+  if (!Array.isArray(items)) return [];
+
+  const rows: RawStandingRow[] = [];
+  for (const entry of items) {
+    if (!isRecord(entry)) continue;
+    const teamRec = isRecord(entry['team']) ? entry['team'] : null;
+    const teamProvId = teamRec ? toIdString(teamRec['id']) : '';
+    if (!teamRec || !teamProvId) continue;
+
+    rows.push({
+      teamProvId,
+      teamName: toTrimmedString(teamRec['name']) ?? 'Unknown',
+      position: parseOptionalInt(entry['position']) ?? 0,
+      played: parseOptionalInt(entry['played']) ?? 0,
+      won: parseOptionalInt(entry['won']) ?? 0,
+      drawn: parseOptionalInt(entry['drawn']) ?? 0,
+      lost: parseOptionalInt(entry['lost']) ?? 0,
+      goalsFor: parseOptionalInt(entry['goalsFor']) ?? 0,
+      goalsAgainst: parseOptionalInt(entry['goalsAgainst']) ?? 0,
+      points: parseOptionalInt(entry['points']) ?? 0,
+      form: normalizeFormString(entry['form']),
+    });
+  }
+
+  return rows.sort((a, b) => a.position - b.position);
 }
 
 // ─── Helper Errors & Utilities ───────────────────────────────
@@ -638,14 +739,58 @@ function parseNonNegativeIntEnv(raw: string | undefined, fallback: number): numb
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function extractEnvelopeError(error: GoalApiEnvelope<unknown>['error']): string | null {
+function extractEnvelopeError(error: unknown): string | null {
   if (!error) return null;
   if (typeof error === 'string') {
     return error.trim() || null;
   }
-  const code = error.code ? `${error.code}: ` : '';
-  const msg = error.message ?? 'Unknown Goal API error';
-  return `${code}${msg}`;
+  if (Array.isArray(error)) {
+    if (error.length === 0) return null;
+    const messages = error
+      .map((entry) => extractEnvelopeError(entry))
+      .filter((msg): msg is string => msg !== null);
+    return messages.length > 0 ? messages.join('; ') : null;
+  }
+  if (!isRecord(error)) {
+    return null;
+  }
+  const keys = Object.keys(error);
+  if (keys.length === 0) {
+    return null;
+  }
+  const code = toTrimmedString(error['code']);
+  const message = toTrimmedString(error['message']);
+  if (code || message) {
+    return `${code ? `${code}: ` : ''}${message ?? 'Unknown Goal API error'}`;
+  }
+  const entries = keys
+    .map((key) => {
+      const val = error[key];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        return `${key}: ${val.trim()}`;
+      }
+      return null;
+    })
+    .filter((msg): msg is string => msg !== null);
+  return entries.length > 0 ? entries.join('; ') : 'Unknown Goal API error';
+}
+
+function extractArrayPayload<T>(
+  payload: unknown,
+  nestedKeys: readonly string[],
+): T[] {
+  if (Array.isArray(payload)) {
+    return payload as T[];
+  }
+  if (isRecord(payload)) {
+    for (const key of nestedKeys) {
+      const candidate = payload[key];
+      if (Array.isArray(candidate)) {
+        return candidate as T[];
+      }
+    }
+  }
+  return [];
 }
 
 function parseAuthScheme(raw: string | undefined): GoalApiAuthScheme {
@@ -674,12 +819,8 @@ export class GoalApiProvider implements DataProvider {
 
     this.config = {
       apiKey: (options.apiKey ?? process.env['GOAL_API_KEY'] ?? '').trim(),
-      baseUrl: (
-        options.baseUrl ??
-        process.env['GOAL_API_BASE_URL'] ??
-        'https://api.goalapi.com/v1'
-      ).replace(/\/+$/, ''),
-      authHeader: (options.authHeader ?? process.env['GOAL_API_AUTH_HEADER'] ?? 'x-api-key').trim(),
+      baseUrl: normalizeBaseUrl(options.baseUrl ?? process.env['GOAL_API_BASE_URL']),
+      authHeader: normalizeAuthHeader(options.authHeader ?? process.env['GOAL_API_AUTH_HEADER']),
       authScheme: options.authScheme ?? parseAuthScheme(process.env['GOAL_API_AUTH_SCHEME']),
       competitionIds:
         options.competitionIds ?? parseCompetitionIdsEnv(process.env['GOAL_API_COMPETITION_IDS']),
@@ -716,20 +857,30 @@ export class GoalApiProvider implements DataProvider {
   }
 
   async fetchLiveMatches(): Promise<RawMatchData[]> {
-    const items = await this.requestWithCache<GoalApiMatchItem[]>(
+    const payload = await this.requestWithCache<unknown>(
       '/matches/live',
       'live:all',
       this.config.cacheTtlSeconds.live,
     );
+    const items = extractArrayPayload<GoalApiMatchItem>(payload, [
+      'matches',
+      'fixtures',
+      'items',
+      'results',
+    ]).filter((item): item is GoalApiMatchItem => isRecord(item) && toIdString(item['id']).length > 0);
 
     const allowed = new Set(this.config.competitionIds.map((c) => c.trim().toUpperCase()));
     const filtered =
       allowed.size > 0
         ? items.filter((item) => {
-            const idMatch = allowed.has(String(item.competition.id).trim().toUpperCase());
-            const codeMatch = item.competition.code
-              ? allowed.has(item.competition.code.trim().toUpperCase())
-              : false;
+            const rawItem: unknown = item;
+            if (!isRecord(rawItem)) return false;
+            const compRec = isRecord(rawItem['competition']) ? rawItem['competition'] : null;
+            if (!compRec) return false;
+            const idStr = toIdString(compRec['id']).toUpperCase();
+            const codeStr = toTrimmedString(compRec['code'])?.toUpperCase() ?? '';
+            const idMatch = idStr.length > 0 && allowed.has(idStr);
+            const codeMatch = codeStr.length > 0 && allowed.has(codeStr);
             return idMatch || codeMatch;
           })
         : items;
@@ -747,12 +898,19 @@ export class GoalApiProvider implements DataProvider {
       const cacheKey = `fixtures:${mappedId}:${this.config.season}:${from}:${to}`;
 
       try {
-        const items = await this.requestWithCache<GoalApiMatchItem[]>(
+        const payload = await this.requestWithCache<unknown>(
           path,
           cacheKey,
           this.config.cacheTtlSeconds.fixtures,
         );
+        const items = extractArrayPayload<GoalApiMatchItem>(payload, [
+          'matches',
+          'fixtures',
+          'items',
+          'results',
+        ]);
         for (const item of items) {
+          if (!isRecord(item) || toIdString(item['id']).length === 0) continue;
           results.push(mapGoalApiMatchToRawFixture(item));
         }
       } catch (err) {
@@ -776,11 +934,18 @@ export class GoalApiProvider implements DataProvider {
 
     const path = `/competitions/${encodeURIComponent(mappedId)}/standings?season=${this.config.season}`;
     const cacheKey = `standings:${mappedId}:${this.config.season}`;
-    const items = await this.requestWithCache<GoalApiStandingItem[]>(
+    const payload = await this.requestWithCache<unknown>(
       path,
       cacheKey,
       this.config.cacheTtlSeconds.standings,
     );
+    const items = extractArrayPayload<GoalApiStandingItem>(payload, [
+      'standings',
+      'table',
+      'rows',
+      'items',
+      'results',
+    ]);
 
     return mapGoalApiStandings(items);
   }
@@ -791,27 +956,31 @@ export class GoalApiProvider implements DataProvider {
     }
 
     try {
-      const health = await this.requestWithCache<GoalApiHealthResponse>(
+      const rawHealth = await this.requestWithCache<unknown>(
         '/health',
         'health:status',
         this.config.cacheTtlSeconds.health,
       );
+      const health: Record<string, unknown> = isRecord(rawHealth) ? rawHealth : {};
+
+      const statusText = toTrimmedString(health['status'])?.toLowerCase();
+      const unhealthyStatuses = new Set(['error', 'unhealthy', 'down', 'fail', 'failed']);
+      const isHealthy =
+        typeof health['healthy'] === 'boolean'
+          ? health['healthy']
+          : statusText
+            ? !unhealthyStatuses.has(statusText)
+            : true;
 
       const remainingCandidate =
-        typeof health.rateLimitRemaining === 'number'
-          ? health.rateLimitRemaining
-          : typeof health.remaining === 'number'
-            ? health.remaining
-            : null;
+        parseNumericStat(health['rateLimitRemaining']) ?? parseNumericStat(health['remaining']);
 
-      if (remainingCandidate !== null && Number.isFinite(remainingCandidate)) {
-        const remaining = Math.max(0, Math.floor(remainingCandidate));
+      if (remainingCandidate !== undefined && Number.isFinite(remainingCandidate) && remainingCandidate >= 0) {
+        const remaining = Math.floor(remainingCandidate);
         this.rateLimiter.recordUpstreamRemaining(remaining);
-        const isHealthy = health.healthy ?? (health.status ? health.status.toLowerCase() !== 'error' : true);
         return { isHealthy, rateLimitRemaining: remaining };
       }
 
-      const isHealthy = health.healthy ?? (health.status ? health.status.toLowerCase() !== 'error' : true);
       return { isHealthy, rateLimitRemaining: this.rateLimiter.getRemaining() };
     } catch {
       return { isHealthy: false, rateLimitRemaining: this.rateLimiter.getRemaining() };
@@ -862,7 +1031,7 @@ export class GoalApiProvider implements DataProvider {
   }
 
   private async writeCache(fullKey: string, payload: unknown, ttlSeconds: number): Promise<void> {
-    if (ttlSeconds <= 0) return;
+    if (ttlSeconds <= 0 || payload === undefined) return;
     const serialized = JSON.stringify(payload);
     const now = this.config.nowFn();
     this.memoryCache.set(fullKey, {
@@ -959,7 +1128,7 @@ export class GoalApiProvider implements DataProvider {
           response.headers.get('x-ratelimit-requests-remaining');
         if (remainingHeader !== null) {
           const parsedRemaining = Number.parseInt(remainingHeader, 10);
-          if (Number.isFinite(parsedRemaining)) {
+          if (Number.isFinite(parsedRemaining) && parsedRemaining >= 0) {
             this.rateLimiter.recordUpstreamRemaining(parsedRemaining);
           }
         }
@@ -983,12 +1152,24 @@ export class GoalApiProvider implements DataProvider {
           throw err;
         }
 
-        const json = (await response.json()) as GoalApiEnvelope<T>;
-        if (typeof json.meta?.rateLimitRemaining === 'number') {
-          this.rateLimiter.recordUpstreamRemaining(json.meta.rateLimitRemaining);
+        const parsed: unknown = await response.json();
+        if (parsed === null || typeof parsed !== 'object') {
+          throw new Error(`[GoalApi] Invalid JSON payload from ${path}`);
         }
 
-        const envelopeError = extractEnvelopeError(json.error);
+        if (Array.isArray(parsed)) {
+          return parsed as T;
+        }
+
+        const envelope = parsed as Record<string, unknown>;
+        if (isRecord(envelope['meta'])) {
+          const metaRemaining = parseNumericStat(envelope['meta']['rateLimitRemaining']);
+          if (metaRemaining !== undefined && Number.isFinite(metaRemaining) && metaRemaining >= 0) {
+            this.rateLimiter.recordUpstreamRemaining(metaRemaining);
+          }
+        }
+
+        const envelopeError = extractEnvelopeError(envelope['error'] ?? envelope['errors']);
         if (envelopeError) {
           const lower = envelopeError.toLowerCase();
           if (lower.includes('limit') || lower.includes('quota') || lower.includes('rate')) {
@@ -997,7 +1178,11 @@ export class GoalApiProvider implements DataProvider {
           throw new NonRetryableProviderError(`[GoalApi] API error: ${envelopeError}`);
         }
 
-        return json.data;
+        if ('data' in envelope) {
+          return (envelope['data'] ?? null) as T;
+        }
+
+        return envelope as unknown as T;
       } catch (err) {
         if (controller.signal.aborted) {
           lastError = new Error(
